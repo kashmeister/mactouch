@@ -310,8 +310,12 @@ let valueCB: IOHIDValueCallback = { _, _, _, value in
     let axis = Axis(v: Double(v), lo: Double(IOHIDElementGetLogicalMin(e)), hi: Double(IOHIDElementGetLogicalMax(e)))
     let key: Int
     switch t.kind {
-    case .multiTouch:   // one slot per Finger collection
-        guard let parent, IOHIDElementGetUsagePage(parent) == 0x0D, IOHIDElementGetUsage(parent) == 0x22 else { return }
+    case .multiTouch:   // one slot per contact collection
+        guard let parent else { return }
+        let parentUsage = (IOHIDElementGetUsagePage(parent), IOHIDElementGetUsage(parent))
+        // The Quanta 0408:3000 reports its second contact under Generic Desktop / 0x42.
+        let quantaSecondContact = t.id == USBID(0x0408, 0x3000) && parentUsage == (0x01, 0x42)
+        guard parentUsage == (0x0D, 0x22) || quantaSecondContact else { return }
         key = Int(IOHIDElementGetCookie(parent))
     case .singleTouch: key = 0
     case .notTouch: return
