@@ -89,6 +89,11 @@ func runSelfTest() -> Never {
     expect(!Config().holdLeftButton, "a long press right-clicks by default")
     expect(profileKeys.contains("holdLeftButton") && options.contains { $0.key == "holdLeftButton" && $0.kind == .bool },
            "Hold Left Button is a per-screen switch")
+    for ring in [false, true] {
+        expect(holdAction(leftButton: true, ring: ring) == .leftButton, "Hold Left Button presses the left button (ring: \(ring))")
+    }
+    expect(holdAction(leftButton: false, ring: true) == .ring, "with one-finger scroll a hold shows the ring")
+    expect(holdAction(leftButton: false, ring: false) == .rightClick, "otherwise a hold right-clicks at once")
 
     // Report layouts against their recorded samples.
     for k in knownControllers {

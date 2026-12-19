@@ -95,6 +95,14 @@ func startDrag(_ from: CGPoint, _ to: CGPoint, clicks n: Int64 = 1) {
     mode = .dragging; log("drag start\(n > 1 ? " (\(n == 2 ? "double" : "triple")-tap drag: select)" : "") at \(Int(from.x)),\(Int(from.y))")
 }
 
+// What a one-finger hold does once the long-press time has passed: press the left button (Hold Left
+// Button), show the ring first (with one-finger scroll, and on the desktop, so that moving after the
+// hold still drags), or right-click at once.
+enum HoldAction { case leftButton, ring, rightClick }
+func holdAction(leftButton: Bool, ring: Bool) -> HoldAction {
+    leftButton ? .leftButton : ring ? .ring : .rightClick
+}
+
 // With Hold Left Button, a long press presses the left button instead of right-clicking, and the lift
 // releases it: web apps such as Home Assistant dashboards act on a held primary button. Moving drags.
 func holdLeftButton(_ p: CGPoint) {
@@ -449,8 +457,9 @@ func commit() {
             mode = .pending(p, seq)
             DispatchQueue.main.asyncAfter(deadline: .now() + cfg.hold) {   // a second or third tap never holds
                 guard case .pending(let s, let q) = mode, q == seq, canHold, pressClicks == 1 else { return }
-                if cfg.holdLeftButton { holdLeftButton(s) }   // no ring: there is no right click to wait for
-                else if cfg.oneFingerScroll || inDragApp {   // the ring, so that moving after the hold still drags
+                switch holdAction(leftButton: cfg.holdLeftButton, ring: cfg.oneFingerScroll || inDragApp) {
+                case .leftButton: holdLeftButton(s)   // no ring: there is no right click to wait for
+                case .ring:
                     mode = .held(s); log("hold at \(Int(s.x)),\(Int(s.y))")
                     holdRing.show(at: s, duration: heldRightClickSecs)
                     // Still holding without moving: right click now rather than waiting for the lift.
@@ -458,7 +467,8 @@ func commit() {
                         guard case .held(let h) = mode, pressSeq == seq else { return }
                         holdRing.hide(); rightClick(h, "long press"); mode = .done
                     }
-                } else { rightClick(s, "long press"); mode = .done }
+                case .rightClick: rightClick(s, "long press"); mode = .done
+                }
             }
         case .pending(let s, _):
             let moved = dist(p, s) > (pressClicks > 1 ? followTol : moveTol)   // a second tap may wobble more

@@ -97,9 +97,10 @@ under **Hold Ring Color** in the menu; the default is a warm gauge orange.
 
 **Long Press ▸ Hold Left Button** makes a hold press the left button instead of right-clicking, and
 keeps it down until the finger lifts, for web apps that act on a held button, such as Home Assistant
-dashboard cards. A move before the hold still scrolls or drags as usual, and no ring shows. A long
-press then never right-clicks: use a two-finger tap (**Two-Finger Tap Right-Clicks**) for that, which
-a single-touch screen does not have.
+dashboard cards. A move before the hold still scrolls or drags as usual. No ring shows, as there is
+no right click to wait for, and the web app adds its own hold time on top: Home Assistant's 0.5 s
+makes about 1.1 s in all with the default long press. A long press then never right-clicks: use a
+two-finger tap (**Two-Finger Tap Right-Clicks**) for that, which single-touch screens lack.
 
 Touch and the mouse or trackpad act as two pointers. A touch takes the pointer to the finger, and
 as the gesture ends it goes back to where the mouse or trackpad left it, so there is no need to
@@ -142,9 +143,9 @@ the window under the finger at touch-down:
 - in drag apps one finger always drags. The default is `AssistiveControl`, the macOS Accessibility
   Keyboard. Add apps whose sliders move the wrong way under scrolling, such as `eqMac`.
 
-On the desktop a hold right-clicks too: the ring shows there whether or not one-finger scroll is on,
-so moving while it shows drags as usual. In title bars, drag apps and at window edges a press only
-ever drags.
+On the desktop a hold right-clicks too, unless **Long Press ▸ Hold Left Button** is on: the ring
+shows there whether or not one-finger scroll is on, so moving while it shows drags as usual. In title
+bars, drag apps and at window edges a press only ever drags.
 
 Posted events do not count as user activity, so MacTouch also declares activity on every
 touch-down. That keeps the display awake while you use it and wakes it from display sleep. A touch
@@ -170,9 +171,9 @@ own events, needs Accessibility.
 ### Touchscreens and profiles
 
 Each touch screen MacTouch meets gets a profile, keyed by its USB IDs (and serial number), holding
-what belongs to that screen: its display, calibration, axis fixes, One-Finger Scroll, Long Press (time
-and action) and mode. Everything else is global. A screen that reconnects goes straight back to its profile; nothing
-needs setting up again.
+what belongs to that screen: its display, calibration, axis fixes, One-Finger Scroll, Long Press
+(time and action) and mode. Everything else is global. A screen that reconnects goes straight back
+to its profile; nothing needs setting up again.
 
 A new touch screen is paired with its display once. MacTouch shows an orange target on each
 external display that has no touch screen yet, at a different spot on each; the first touch picks
@@ -496,8 +497,9 @@ switches take `=false` to turn them off.
 App names are window owner names, usually the name shown in Activity Monitor.
 
 `--vid`, `--pid`, `--display`, the axis fixes, `--cal`, `--one-finger-scroll`, `--hold` and
-`--hold-left-button` are screen settings: `--save` stores them in the profile for `--vid`/`--pid` (made if missing), or in the
-only profile when no `--vid` is given. Settings from 3.0 and older become the first screen's profile.
+`--hold-left-button` are screen settings: `--save` stores them in the profile for `--vid`/`--pid`
+(made if missing), or in the only profile when no `--vid` is given. Settings from 3.0 and older
+become the first screen's profile.
 
 Other touch screens work if their controller is a HID digitizer with Finger collections (usage page
 `0x0D`, usage `0x22`) holding tip switch and X/Y, or an absolute-position mouse (X/Y not relative,

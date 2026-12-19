@@ -201,7 +201,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         [0.4, 0.5, 0.6, 0.8, 1.0].map { (String(format: "%.1f s", $0), $0) }, profile: id)
         guard let sub = i.submenu else { return }
         sub.addItem(.separator())
-        let left = p["holdLeftButton"] as? Bool ?? cfg.holdLeftButton
+        // A profile without the key is off; cfg may belong to another screen. With no profile, cfg is it.
+        let left = p["holdLeftButton"] as? Bool ?? (id == nil && cfg.holdLeftButton)
         for (label, v) in [("Right Click", false), ("Hold Left Button", true)] {
             add(sub, label, #selector(choose(_:)), on: v == left, obj: ["holdLeftButton", v, id as Any] as [Any])
         }
