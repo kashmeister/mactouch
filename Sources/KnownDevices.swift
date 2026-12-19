@@ -117,7 +117,7 @@ let rawInterfaces = knownControllers.compactMap(\.raw)
 /// HID multi-touch digitizers that report a contact in a collection other than Finger (0x0D/0x22):
 /// the usage page and usage of each such collection, by USB ID. Every one of them is a contact of its own.
 let otherContactCollections: [USBID: [(page: UInt32, usage: UInt32)]] = [
-    // Quanta optical touch controller in the Iiyama ProLite T2250MTS: its first contact is in a Finger
+    // Quanta controller in the Iiyama ProLite T2250MTS: its first contact is in a Finger
     // collection, its second, with Tip Switch, X and Y, in one with usage 0x01/0x42.
     USBID(0x0408, 0x3000): [(0x01, 0x42)],
 ]

@@ -5,7 +5,8 @@ import IOKit.hid
 
 // MacTouch reads three kinds of touchscreen, told apart when they attach:
 //   multi-touch   a HID digitizer reporting each contact in its own Finger collection (0x0D/0x22) with
-//                 Tip Switch (0x0D/0x42), X (0x01/0x30) and Y (0x01/0x31), e.g. the Wisecoco's ILITEK;
+//                 Tip Switch (0x0D/0x42), X (0x01/0x30) and Y (0x01/0x31), e.g. the Wisecoco's ILITEK
+//                 (a few controllers put a contact in another collection, listed in KnownDevices.swift);
 //                 or a driverless multi-touch interface read over USB (RawUSB.swift)
 //   single touch  an absolute mouse: absolute X/Y plus button 1 (0x09/0x01), which macOS drives as a
 //                 pointer on whichever display the cursor is on, e.g. the CX158 in mouse mode. MacTouch
