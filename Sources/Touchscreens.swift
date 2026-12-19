@@ -145,10 +145,7 @@ func register(_ t: TouchDevice) {
     } else {
         t.profile = newProfile(for: t)
     }
-    // Not a Touchscreen: send it nothing. A device MacTouch takes from macOS is reconfigured on rawQueue
-    // as it attaches, so its HID service, if one appears first, is not sent feature requests either.
-    let taken = rawInterfaces.contains { $0.id == t.id && $0.takeDevice }
-    if t.kind == .multiTouch && t.mode != .ignore && !taken && !checkOnly { enableMultiTouchMode(t) }
+    if t.kind == .multiTouch && t.mode != .ignore && !checkOnly { enableMultiTouchMode(t) }   // Not a Touchscreen: send it nothing
     refreshDisplays()
     log("attached \(t.label): \(t.role == .notTouch ? "not used" : t.role.label), profile \(t.profile ?? "-")"
         + (t.display.map { " on \(displayName($0))" } ?? ""))
@@ -174,9 +171,10 @@ func newProfile(for t: TouchDevice) -> String {
 /// Windows switches a digitizer to multi-touch when it attaches: it reads Contact Count Maximum
 /// (0x0D/0x55), then sets Input Mode (0x0D/0x52) = 2, with Surface Switch and Button Switch
 /// (0x0D/0x57, 0x58) on. Some controllers stay in mouse emulation without that, so MacTouch does the
-/// same where those features exist.
+/// same where those features exist. A device MacTouch takes from macOS is reconfigured on rawQueue
+/// as it attaches, so its HID service, if one appears first, is left alone.
 func enableMultiTouchMode(_ t: TouchDevice) {
-    guard let d = t.services.first else { return }
+    guard let d = t.services.first, !rawInterfaces.contains(where: { $0.id == t.id && $0.takeDevice }) else { return }
     let els = IOHIDDeviceCopyMatchingElements(d, nil, IOOptionBits(kIOHIDOptionsTypeNone)) as? [IOHIDElement] ?? []
     readContactCountMaximum(t, d, els)
     for e in els where IOHIDElementGetType(e) == kIOHIDElementTypeFeature && IOHIDElementGetUsagePage(e) == 0x0D {
