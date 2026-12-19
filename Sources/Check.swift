@@ -26,9 +26,10 @@ func printCheck() -> Never {
     while case let s = IOIteratorNext(it), s != 0 {
         if let id = usbID(s) {
             connectedIDs.insert(id)
-            if let k = knownController(for: id) {
+            let ks = knownControllers(for: id)
+            if let k = ks.first {   // a shared mouse mode names every controller it could be
                 let raw = k.raw.map { $0.id == id ? " (multi-touch interface \($0.interface), read directly while MacTouch runs)" : " (mouse mode)" } ?? ""
-                print("known controller connected: \(k.name) \(id)\(raw)")
+                print("known controller connected: \(ks.map(\.name).joined(separator: " or ")) \(id)\(raw)")
             }
         }
         IOObjectRelease(s)

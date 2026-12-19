@@ -127,5 +127,11 @@ let knownControllers = [
                                       ])),
 ]
 
-func knownController(for id: USBID) -> KnownController? { knownControllers.first { $0.modes.contains(id) } }
+/// Every known controller that shows up as id. Two can share a mode: the CX158 and the CX156A both
+/// fall back to mouse mode as 0416:c169.
+func knownControllers(for id: USBID) -> [KnownController] { knownControllers.filter { $0.modes.contains(id) } }
+/// The first of them, which answers for a shared mode where one name is needed.
+func knownController(for id: USBID) -> KnownController? { knownControllers(for: id).first }
+/// The other USB IDs of those controllers, whose profiles share a display with id's.
+func siblingModes(of id: USBID) -> [USBID] { knownControllers(for: id).flatMap(\.modes).filter { $0 != id } }
 let rawInterfaces = knownControllers.compactMap(\.raw)
