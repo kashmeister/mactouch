@@ -136,25 +136,28 @@ func toScreen(_ f: CGPoint) -> CGPoint {
 // Notification Center and the Accessibility Keyboard all keep transparent full-screen layers); and the
 // pointer itself. WindowServer lists the pointer as a 23 x 22 pt "Cursor" window at times, notably
 // just after it moved to another display. MacTouch moves it to the finger before it looks, so the
-// pointer was found instead of the title bar under it ("down in Window Server" in logs).
+// pointer was found instead of the title bar under it ("down in Window Server" in logs). It is known
+// by its name too, in case it is listed at another level.
 let cursorLevel = Int(CGWindowLevelForKey(.cursorWindow))
-func passesThrough(layer: Int, alpha: Double, frame r: CGRect, display: CGRect) -> Bool {
-    alpha == 0 || r.contains(display) || layer >= cursorLevel
+func passesThrough(_ w: [String: Any], frame r: CGRect, display: CGRect) -> Bool {
+    let cursor = w[kCGWindowOwnerName as String] as? String == "Window Server" && w[kCGWindowName as String] as? String == "Cursor"
+    return (w[kCGWindowAlpha as String] as? Double ?? 1) == 0 || r.contains(display) || (w[kCGWindowLayer as String] as? Int ?? 0) >= cursorLevel
+        || cursor
+}
+
+// The on-screen windows a touch can land on, front to back.
+func touchableWindows() -> [(owner: String, frame: CGRect, layer: Int)] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    let disp = CGDisplayBounds(targetDisplay())
+    return list.compactMap { w in
+        guard let bd = w[kCGWindowBounds as String], let r = CGRect(dictionaryRepresentation: bd as! CFDictionary),
+              !passesThrough(w, frame: r, display: disp) else { return nil }
+        return (w[kCGWindowOwnerName as String] as? String ?? "", r, w[kCGWindowLayer as String] as? Int ?? 0)
+    }
 }
 
 // Owner of the topmost real window under p.
-func windowAt(_ p: CGPoint) -> (owner: String, frame: CGRect, layer: Int)? {
-    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-    else { return nil }
-    let disp = CGDisplayBounds(targetDisplay())
-    for w in list {
-        guard let bd = w[kCGWindowBounds as String], let r = CGRect(dictionaryRepresentation: bd as! CFDictionary) else { continue }
-        if passesThrough(layer: w[kCGWindowLayer as String] as? Int ?? 0, alpha: w[kCGWindowAlpha as String] as? Double ?? 1,
-                         frame: r, display: disp) { continue }
-        if r.contains(p) { return (w[kCGWindowOwnerName as String] as? String ?? "", r, w[kCGWindowLayer as String] as? Int ?? 0) }
-    }
-    return nil
-}
+func windowAt(_ p: CGPoint) -> (owner: String, frame: CGRect, layer: Int)? { touchableWindows().first { $0.frame.contains(p) } }
 
 // MARK: window parts under a touch, by Accessibility (positions are global, top-down, as in Quartz)
 
@@ -196,16 +199,11 @@ func nearWindowButton(_ p: CGPoint, _ buttons: [CGRect], fullScreen: Bool = fals
 // top edge, should resize it. Touches scatter by about that much, so the press is moved onto the
 // edge (1 pt outside the frame, inside the resize zone). Returns that point, or nil.
 func edgeGrab(_ p: CGPoint) -> CGPoint? {
-    guard cfg.edge > 0,
-          let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-    else { return nil }
-    let disp = CGDisplayBounds(targetDisplay()), t = cfg.edge
-    for w in list {
-        guard let bd = w[kCGWindowBounds as String], let r = CGRect(dictionaryRepresentation: bd as! CFDictionary) else { continue }
-        if passesThrough(layer: w[kCGWindowLayer as String] as? Int ?? 0, alpha: w[kCGWindowAlpha as String] as? Double ?? 1,
-                         frame: r, display: disp) { continue }
+    let t = cfg.edge
+    guard t > 0 else { return nil }
+    for (_, r, layer) in touchableWindows() {
         guard r.insetBy(dx: -t, dy: -t).contains(p) else { continue }
-        guard (w[kCGWindowLayer as String] as? Int ?? 0) == 0 else { return nil }   // the topmost window here decides
+        guard layer == 0 else { return nil }   // the topmost window here decides
         var q = p
         if abs(p.x - r.minX) <= t { q.x = r.minX - 1 } else if abs(p.x - r.maxX) <= t { q.x = r.maxX }
         if abs(p.y - r.maxY) <= t { q.y = r.maxY } else if p.y < r.minY { q.y = r.minY - 1 }

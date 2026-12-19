@@ -166,21 +166,30 @@ func runSelfTest() -> Never {
     // A press split by a dropped contact (CX158 log: tap x1, then 50 to 90 ms later a touch at the same
     // spot that moves): in a title bar it drags the window with a single click; elsewhere a tap, then
     // touch and move, still selects by word or line.
-    expect(!selectsByDrag(clicks: 2, titlebar: true), "after a tap, moving in a title bar drags the window")
-    expect(!selectsByDrag(clicks: 3, titlebar: true), "after a double tap, too")
-    expect(selectsByDrag(clicks: 2, titlebar: false), "elsewhere a tap, then touch and move, selects by word")
-    expect(!selectsByDrag(clicks: 1, titlebar: false), "a first touch that moves does not select")
+    // A title bar is a drag app, so one-finger scroll never scrolls there.
+    func moves(_ clicks: Int64, titlebar: Bool = false, edge: Bool = false, scroll: Bool = false) -> PressMove {
+        pressMove(edge: edge, clicks: clicks, titlebar: titlebar, oneFingerScroll: scroll, dragApp: titlebar)
+    }
+    for scroll in [false, true] {
+        expect(moves(2, titlebar: true, scroll: scroll) == .drag, "after a tap, moving in a title bar drags the window (one-finger scroll \(scroll))")
+        expect(moves(3, titlebar: true, scroll: scroll) == .drag, "after a double tap, too (one-finger scroll \(scroll))")
+        expect(moves(2, scroll: scroll) == .select, "elsewhere a tap, then touch and move, selects by word (one-finger scroll \(scroll))")
+    }
+    expect(moves(1) == .drag && moves(1, scroll: true) == .scroll, "a first touch that moves drags, or with one-finger scroll scrolls")
+    expect(moves(2, edge: true) == .resize, "at a window edge a move resizes, after a tap too")
     // The pointer is not a window to land on: MacTouch moves it to the finger before it looks.
-    let cx158 = CGRect(x: -1440, y: 0, width: 1440, height: 900)
-    expect(passesThrough(layer: 2147483630, alpha: 1, frame: CGRect(x: -560, y: 236, width: 23, height: 22), display: cx158),
-           "the Cursor window under the finger is passed through")
-    expect(!passesThrough(layer: 0, alpha: 1, frame: CGRect(x: -900, y: 220, width: 700, height: 500), display: cx158),
-           "a normal window is not")
-    expect(!passesThrough(layer: 101, alpha: 1, frame: CGRect(x: -1440, y: 30, width: 280, height: 300), display: cx158),
-           "nor a menu")
-    expect(passesThrough(layer: 20, alpha: 1, frame: cx158, display: cx158), "a layer over the whole display is passed through")
-    expect(passesThrough(layer: 0, alpha: 0, frame: CGRect(x: -900, y: 220, width: 70, height: 50), display: cx158),
-           "an invisible window is passed through")
+    let cx158 = CGRect(x: -1440, y: 0, width: 1440, height: 900), cursor = CGRect(x: -560, y: 236, width: 23, height: 22)
+    func through(_ layer: Int, alpha: Double = 1, _ r: CGRect, owner: String = "Preview", name: String = "") -> Bool {
+        passesThrough([kCGWindowLayer as String: layer, kCGWindowAlpha as String: alpha, kCGWindowOwnerName as String: owner,
+                       kCGWindowName as String: name], frame: r, display: cx158)
+    }
+    expect(through(2147483630, cursor), "the Cursor window under the finger is passed through")
+    expect(through(0, cursor, owner: "Window Server", name: "Cursor"), "and known by its name at any level")
+    expect(!through(0, cursor, name: "Cursor"), "an app's own window called Cursor is not")
+    expect(!through(0, CGRect(x: -900, y: 220, width: 700, height: 500)), "a normal window is not")
+    expect(!through(101, CGRect(x: -1440, y: 30, width: 280, height: 300)), "nor a menu")
+    expect(through(20, cx158), "a layer over the whole display is passed through")
+    expect(through(0, alpha: 0, CGRect(x: -900, y: 220, width: 70, height: 50)), "an invisible window is passed through")
 
     // Momentum: the release speed leaves out the lift-off jump, and a finger that stopped gets none.
     let flick = (0..<8).map { (t: 100 + Double($0) * 0.01, dx: 0.0, dy: 10.0) } + [(t: 100.08, dx: 0.0, dy: -30.0)]

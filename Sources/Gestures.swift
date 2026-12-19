@@ -56,12 +56,18 @@ func pressClickCount(previous: Int64, nearButtons: Bool, lastNearButtons: Bool, 
 // title bar, where a finger rolling on a missed window button would otherwise nudge the window, and
 // the button, away from it.
 func pressMoveTol(clicks: Int64, titlebar: Bool) -> Double { clicks > 1 || titlebar ? followTol : moveTol }
-// A touch that continues a tap and then moves selects by word or line: a double- or triple-click drag.
+// What a pending touch does once it moves: at a window edge, resize; after a tap, select by word or
+// line (a double- or triple-click drag); with one-finger scroll outside drag apps, scroll; else drag.
 // A title bar has nothing to select, and there a double-click drag does not move the window. Panels
 // drop a resting finger for a moment (the CX158 for 50 to 90 ms, as it starts to slide), which splits
 // one press-and-drag into a tap and a touch that continues it; in a title bar that touch moves the
 // window with a single-click drag.
-func selectsByDrag(clicks: Int64, titlebar: Bool) -> Bool { clicks > 1 && !titlebar }
+enum PressMove { case resize, select, scroll, drag }
+func pressMove(edge: Bool, clicks: Int64, titlebar: Bool, oneFingerScroll: Bool, dragApp: Bool) -> PressMove {
+    if edge { return .resize }
+    if clicks > 1 && !titlebar { return .select }
+    return oneFingerScroll && !dragApp ? .scroll : .drag
+}
 var slots: [Int: Slot] = [:]   // keyed by contact collection cookie (contactRejection, Touchscreens.swift)
 var mode = Mode.idle, dirty = false, pressSeq = 0, lastN = 0
 var lastPt = CGPoint.zero, twoStart = CGPoint.zero
@@ -793,15 +799,17 @@ func commit() {
             let moved = dist(p, s) > pressMoveTol(clicks: pressClicks, titlebar: pressInTitlebar)
             if !moved && restingPts.count < 30 { restingPts.append(p) }   // the first quarter second or so is plenty
             if confirmedMove(moved) {
-                if let snap = edgeSnap {   // resize: press on the edge, then keep the finger's offset
+                switch pressMove(edge: edgeSnap != nil, clicks: pressClicks, titlebar: pressInTitlebar,
+                                 oneFingerScroll: cfg.oneFingerScroll, dragApp: inDragApp) {
+                case .resize:   // press on the edge, then keep the finger's offset
+                    let snap = edgeSnap ?? s
                     dragOffset = CGPoint(x: snap.x - s.x, y: snap.y - s.y)
                     startDrag(snap, shifted(p))   // which moves the pointer onto the edge first
-                } else if selectsByDrag(clicks: pressClicks, titlebar: pressInTitlebar) {   // tap, then touch and move
-                    startDrag(lastTapPt, p, clicks: pressClicks)
-                } else if cfg.oneFingerScroll && !inDragApp {
+                case .select: startDrag(lastTapPt, p, clicks: pressClicks)
+                case .scroll:
                     mode = .scroll1; accX = 0; accY = 0; scrollSamples = []
                     beginScroll(); fingerScroll(p.x - s.x, p.y - s.y); log("scroll start (1 finger)")
-                } else {
+                case .drag:
                     if pressClicks > 1 { log("moving soon after a tap, in a title bar: a window drag, not a double-click drag") }
                     startDrag(s, p)
                 }
