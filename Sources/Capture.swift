@@ -52,8 +52,16 @@ func runCapture(_ id: USBID, interface n: Int, seconds: Double) -> Never {
         }
         k += len
     }
-    do { try configureWithoutDrivers(dev) }
-    catch { fail("could not configure \(id): \(error.localizedDescription)") }
+    // A known controller's own order; any other is unconfigured first, as MacTouch has always done.
+    let directly = rawInterfaces.first { $0.id == id }?.configureDirectly ?? false
+    do {
+        if let e = try configureWithoutDrivers(dev, directly: directly) {
+            print("\(id) refused its configuration (\(e.localizedDescription)); unconfigured it and tried again")
+        }
+    } catch {
+        fail("could not configure \(id): \(error.localizedDescription)"
+             + (directly ? "" : " (if it refuses a configuration right after being unconfigured, like the CX156A, say so in an issue)"))
+    }
 
     var ifService: io_service_t = 0
     for _ in 0..<20 where ifService == 0 {

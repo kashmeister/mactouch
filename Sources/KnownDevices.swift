@@ -30,6 +30,10 @@ struct RawInterface {
     /// Take the whole USB device from macOS as soon as it appears, and configure it without drivers
     /// for its interfaces: for controllers that change mode once macOS's HID driver reads them.
     var takeDevice = false
+    /// Configure the taken device by setting its configuration again, and unconfigure it first only if
+    /// that is refused: for controllers that refuse a configuration right after being unconfigured
+    /// (the CX156A). Otherwise it is unconfigured first, the order the CX158 is known to work with.
+    var configureDirectly = false
     /// Recorded reports with the contacts they hold, checked by `MacTouch --self-test`.
     var samples: [RawSample] = []
 }
@@ -114,7 +118,8 @@ let knownControllers = [
     // ends with one more report without its tip bit, and the count byte keeps its last value.
     KnownController(name: "CX156A", modes: [USBID(0x0416, 0xC168), USBID(0x0416, 0xC169)],
                     raw: RawInterface(id: USBID(0x0416, 0xC168), interface: 0,
-                                      layout: ReportLayout(reportID: 1, maxX: 1920, maxY: 1080), takeDevice: true, samples: [
+                                      layout: ReportLayout(reportID: 1, maxX: 1920, maxY: 1080), takeDevice: true,
+                                      configureDirectly: true, samples: [
                                           // one finger (contact 0)
                                           RawSample(start: "01 01 d3 03 4a 02", length: 56, count: 1, contacts: [0: (979, 586)]),
                                           // two fingers, contacts 0 and 1
