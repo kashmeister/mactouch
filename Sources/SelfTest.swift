@@ -144,6 +144,71 @@ func runSelfTest() -> Never {
         expect(twoFingers(reports: 6) { i in fingers(0, 0, i == 6 ? jump : 0, 0) }.0 == .undecided, "two-finger tap with a \(Int(jump)) pt lift-off jump")
     }
 
+    // Smooth Scroll and Zoom: off unless chosen, kept per screen; when off, a path never follows.
+    expect(!Config().smoothGestures, "Smooth Scroll and Zoom is off by default")
+    expect(profileKeys.contains("smoothGestures") && options.contains { $0.key == "smoothGestures" && $0.kind == .bool },
+           "Smooth Scroll and Zoom is a per-screen switch")
+    var off = FollowedPath()
+    off.begin(at: 0, smooth: false)
+    expect(!off.active && !off.add(5, 5, at: 0.01), "smoothing off: a scroll is posted as it comes, nothing waits for the timer")
+    expect(off.step(at: 1) == (CGPoint.zero, true) && off.flush() == .zero, "smoothing off: the timer and the end post nothing")
+    // The path: interpolated between reports, held at its ends.
+    let track = [(t: 1.0, x: 0.0, y: 0.0), (t: 1.01, x: 10.0, y: -4.0), (t: 1.03, x: 10.0, y: 6.0)]
+    expect(near(pathPosition(track, at: 1.005) ?? .zero, CGPoint(x: 5, y: -2), 1e-9), "halfway between two reports")
+    expect(near(pathPosition(track, at: 1.02) ?? .zero, CGPoint(x: 10, y: 1), 1e-9), "between the next two")
+    expect(pathPosition(track, at: 0.5) == .zero && pathPosition(track, at: 2) == CGPoint(x: 10, y: 6), "held before the first and after the last")
+    expect(pathPosition([], at: 1) == nil, "no path, no position")
+    expect(followRate(refresh: 60) == 120 && followRate(refresh: 144) == 144 && followRate(refresh: 0) == 120
+           && followRate(refresh: 500) == 240, "sampled at the display's refresh, 120 to 240 times a second")
+    // A steady 1000 pt/s scroll reported at 89 Hz with 0.5 ms of jitter, followed at 120 Hz: every step after the
+    // first follow delay is the same 8.3 pt, posted 12 ms behind the finger, never past the last report,
+    // and the steps and the flush add up to the fingers' travel.
+    var follow = FollowedPath(), reports = [(t: 10.0, y: 0.0)], posted = 0.0, steps: [Double] = []
+    var started = true, ahead = false, behind = true
+    follow.begin(at: 10, smooth: true)
+    for i in 1...40 {
+        let t = 10 + Double(i) / 89 + (i % 3 == 0 ? 0.0005 : i % 3 == 1 ? -0.0005 : 0)
+        reports.append((t, 1000 * (t - 10)))
+    }
+    var r = 1
+    for k in 1...55 {
+        let t = 10 + Double(k) / 120
+        while r < reports.count && reports[r].t <= t {
+            started = follow.add(0, reports[r].y - reports[r - 1].y, at: reports[r].t) && started; r += 1
+        }
+        let s = follow.step(at: t)
+        posted += s.move.y; steps.append(s.move.y)
+        if posted > reports[r - 1].y + 1e-9 { ahead = true }
+        if t > 10.02 && abs(posted - 1000 * (t - followDelay - 10)) > 1e-6 { behind = false }
+    }
+    expect(started, "every move starts the timer")
+    expect(!ahead, "a smoothed scroll never passes the last report")
+    expect(behind, "a smoothed scroll follows the finger 12 ms behind")
+    expect(steps[3...].allSatisfy { abs($0 - 1000.0 / 120) < 1e-6 }, "steady steps from uneven reports: \(steps.map { Int($0 * 100) })")
+    let travel = reports[r - 1].y
+    posted += follow.flush().y
+    expect(abs(posted - travel) < 1e-9, "the steps and the flush add up to the travel: \(posted) of \(travel)")
+    expect(!follow.active && follow.step(at: 11) == (CGPoint.zero, true), "after the flush the path is over")
+    // Caught up with a finger held still: the timer can stop, and moving again restarts it.
+    var still = FollowedPath()
+    still.begin(at: 0, smooth: true)
+    still.add(3, 0, at: 0.01)
+    let early = still.step(at: 0.016), late = still.step(at: 0.025)
+    expect(near(early.move, CGPoint(x: 1.2, y: 0), 1e-9) && !early.done, "4 ms after the touch-down point: 40% of the way to the report")
+    expect(near(late.move, CGPoint(x: 1.8, y: 0), 1e-9) && late.done, "caught up 12 ms after the report")
+    expect(!still.add(0, 0, at: 0.04) && still.points.count == 1, "held still: nothing to post, and the path does not grow")
+    expect(still.add(0, 2, at: 0.05) && near(still.step(at: 0.056).move, CGPoint(x: 0, y: 0.8), 1e-9), "moving again starts from where it rested")
+    // A pinch: steps in the log of the spread multiply up to the spread's ratio.
+    var zoom = FollowedPath(), scale = 1.0, spread = 100.0
+    zoom.begin(at: 0, smooth: true)
+    for i in 1...20 {
+        let d = 100 + 7 * Double(i)
+        zoom.add(log(d / spread), 0, at: Double(i) / 89); spread = d
+        scale *= exp(Double(zoom.step(at: Double(i) / 89 + 0.004).move.x))
+    }
+    scale *= exp(Double(zoom.flush().x))
+    expect(abs(scale - 240.0 / 100) < 1e-9, "a smoothed pinch zooms by the spread's ratio: \(scale)")
+
     // A field sent more than once reads as its first copy. ELAN 04f3:5512 (issue #4): X 0...2624 and
     // Y 0...1856, two 16-bit copies, Report Size given as 32. Values in range, the first element of a
     // usage range (Report Count 2, one field) and Report Count 1 stay as macOS gives them.

@@ -8,7 +8,7 @@ struct Config {
     var flipX = false, flipY = false, swap = false
     var cal: [Double] = [1, 0, 1, 0]
     var oneFingerScroll = false, twoFingerTap = false, invertScroll = false, paused = false, keepKeyboard = true, autoKeyboard = true
-    var keyboardFollowsTouch = true, returnPointer = true, holdLeftButton = false
+    var keyboardFollowsTouch = true, returnPointer = true, holdLeftButton = false, smoothGestures = false
     var pianoOctaves = 3, pianoSound = 0, pianoShift = 0, pianoDynamics = false
     var musicMode = "piano", strumSound = 46, thereminWave = 0, thereminSnap = false, metronomeBPM = 0
     var hold = 0.6, scrollScale = 1.0, momentum = 0.998, zoomScale = 1.0, titlebar = 44.0
@@ -40,6 +40,7 @@ let options = [
     Option(flag: "--one-finger-scroll", key: "oneFingerScroll", kind: .bool, help: "one finger scrolls; hold, then move, drags"),
     Option(flag: "--hold", key: "hold", kind: .double, help: "long-press time in seconds (0.6)"),
     Option(flag: "--hold-left-button", key: "holdLeftButton", kind: .bool, help: "a long press holds the left button down until the lift, instead of right-clicking"),
+    Option(flag: "--smooth-gestures", key: "smoothGestures", kind: .bool, help: "scroll and zoom follow the fingers 12 ms behind at a steady rate, for screens that report out of step with the display (adds latency)"),
     Option(flag: "--two-finger-tap", key: "twoFingerTap", kind: .bool, help: "a two-finger tap right-clicks"),
     Option(flag: "--scroll-scale", key: "scrollScale", kind: .double, help: "scroll speed (1.0)"),
     Option(flag: "--momentum", key: "momentum", kind: .double, help: "after a scroll, speed kept per millisecond (0.998; 0 off)"),
@@ -113,9 +114,10 @@ func resetSettings() -> Never {
 //   vid, pid, serial   what it matches: a device with that vendor, product (0: any) and serial ("": any)
 //   display            its display, "VENDOR:MODEL[:SERIAL]", "main", or "" until paired
 //   cal, previousCal   calibration and the one before it (Undo); calPanel marks them as panel fractions
-//   flipX, flipY, swap, oneFingerScroll, hold, holdLeftButton   its screen settings
+//   flipX, flipY, swap, oneFingerScroll, hold, holdLeftButton, smoothGestures   its screen settings
 // Everything else is global. cfg is the global settings overlaid with the active screen's profile.
-let profileKeys: Set<String> = ["display", "cal", "previousCal", "flipX", "flipY", "swap", "oneFingerScroll", "hold", "holdLeftButton"]
+let profileKeys: Set<String> = ["display", "cal", "previousCal", "flipX", "flipY", "swap", "oneFingerScroll", "hold", "holdLeftButton",
+                                "smoothGestures"]
 var screens: [String: [String: Any]] {
     get { defaults.dictionary(forKey: "screens") as? [String: [String: Any]] ?? [:] }
     set { defaults.set(newValue, forKey: "screens") }
@@ -174,10 +176,12 @@ func loadConfig() -> Config {
         pr("vid", \.vid); pr("pid", \.pid); pr("display", \.display)
         pr("flipX", \.flipX); pr("flipY", \.flipY); pr("swap", \.swap); pr("cal", \.cal)
         pr("oneFingerScroll", \.oneFingerScroll); pr("hold", \.hold); pr("holdLeftButton", \.holdLeftButton)
+        pr("smoothGestures", \.smoothGestures)
     } else {   // no touchscreen yet: the top-level values (as set by 3.0 and older)
         rd("vid", \.vid); rd("pid", \.pid); rd("display", \.display)
         rd("flipX", \.flipX); rd("flipY", \.flipY); rd("swap", \.swap); rd("cal", \.cal)
         rd("oneFingerScroll", \.oneFingerScroll); rd("hold", \.hold); rd("holdLeftButton", \.holdLeftButton)
+        rd("smoothGestures", \.smoothGestures)
     }
     rd("twoFingerTap", \.twoFingerTap); rd("returnPointer", \.returnPointer)
     rd("invertScroll", \.invertScroll); rd("paused", \.paused); rd("keepKeyboard", \.keepKeyboard)

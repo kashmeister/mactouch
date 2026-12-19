@@ -120,7 +120,7 @@ func declareUserActivity() {
 
 func endGesture() {   // release anything held, e.g. when pausing or the controller goes away
     if case .dragging = mode { post(.leftMouseUp, shifted(lastPt), clickState: dragClicks) }
-    if case .two(let c, _, .zoom) = mode, zoomHere == "gesture" { magnify(0, phase: 4, at: c) }   // never left mid-zoom
+    if case .two(let c, _, .zoom) = mode, zoomHere == "gesture" { endZoom(at: c) }   // never left mid-zoom
     mode = .idle
     endScroll(); stopMomentum()
     holdRing.hide()
@@ -244,10 +244,120 @@ func scroll(_ dx: Double, _ dy: Double, _ phase: ScrollPhase = .none, momentum: 
     e.post(tap: .cghidEventTap)
 }
 
-func beginScroll() { scroll(0, 0, .began); scrollPhaseOpen = true }
+func beginScroll() {
+    scroll(0, 0, .began); scrollPhaseOpen = true
+    scrollPath.begin(at: now(), smooth: cfg.smoothGestures)
+}
 func endScroll() {   // fingers off or the gesture turned into something else
     guard scrollPhaseOpen else { return }
+    if scrollPath.active { postScrollStep(scrollPath.flush()) }   // catch up with the fingers first
     scroll(0, 0, .ended); scrollPhaseOpen = false
+}
+
+// MARK: smooth scroll and zoom
+
+// Some panels report out of step with the display (the ELAN 04f3:5512 at about 89 Hz, against 60 or
+// 120 Hz), so posting each report's move as it comes gives frames with one report's travel and frames
+// with two: content moves in uneven steps. With Smooth Scroll and Zoom, a scroll or zoom follows the
+// fingers' path a little behind them instead, sampled at a steady rate and interpolated between
+// reports. Off by default: it adds latency, and panels that report in step with the display gain
+// nothing. While it is off nothing here runs: a path is only active once begun with smooth set.
+// After tvlgiao's proposal in issues #4 and #5.
+
+/// How far behind the fingers a smoothed gesture follows. The path between two reports is only known
+/// once the second arrives, so the delay must span a report interval: 12 ms covers reports at 83 Hz
+/// and faster (the ELAN's come every 11.2 ms). Slower panels still gain, holding between some samples.
+let followDelay = 0.012
+
+/// Samples per second: the display's refresh, at least 120 (two even steps per frame at 60 Hz, which
+/// a timer's drift against the display upsets less than one) and at most 240.
+func followRate(refresh: Double) -> Double { min(max(refresh, 120), 240) }
+
+/// Where a path was at time t, interpolated between its points and held at its ends.
+func pathPosition(_ path: [(t: Double, x: Double, y: Double)], at t: Double) -> CGPoint? {
+    guard let last = path.last else { return nil }
+    if t >= last.t { return CGPoint(x: last.x, y: last.y) }
+    guard let i = path.lastIndex(where: { $0.t <= t }) else { return CGPoint(x: path[0].x, y: path[0].y) }
+    let a = path[i], b = path[i + 1], f = (t - a.t) / max(b.t - a.t, 1e-9)
+    return CGPoint(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
+}
+
+/// A smoothed gesture's travel since it began, as reported, and how much of it has been posted. Each
+/// step posts the travel up to where the path was followDelay ago, so the moves posted add up to the
+/// path's position at that time: never past the last report, and all of it once flushed.
+struct FollowedPath {
+    private(set) var points: [(t: Double, x: Double, y: Double)] = []
+    private(set) var sent = CGPoint.zero
+    private var caughtUp = true
+    var active: Bool { !points.isEmpty }
+
+    /// Starts following from here, if smooth; otherwise the path stays inactive and posts nothing.
+    mutating func begin(at t: Double, smooth: Bool) {
+        points = smooth ? [(t, 0, 0)] : []; sent = .zero; caughtUp = true
+    }
+
+    /// Adds a report's move; returns whether there is travel to post, so the timer must run.
+    @discardableResult
+    mutating func add(_ dx: Double, _ dy: Double, at t: Double) -> Bool {
+        guard let last = points.last else { return false }
+        let t = max(t, last.t)
+        // A finger held still once all is posted: the path is just where it rests, from now.
+        if dx == 0 && dy == 0 && caughtUp { points = [(t, last.x, last.y)]; return false }
+        points.append((t, last.x + dx, last.y + dy)); caughtUp = false
+        return true
+    }
+
+    /// The move to post at time t, and whether that catches up with the last report.
+    mutating func step(at t: Double) -> (move: CGPoint, done: Bool) {
+        guard !points.isEmpty else { return (.zero, true) }
+        let q = t - followDelay
+        if let i = points.lastIndex(where: { $0.t <= q }), i > 0 { points.removeFirst(i) }   // passed for good
+        caughtUp = q >= points[points.count - 1].t
+        return (advance(to: pathPosition(points, at: q)!), caughtUp)
+    }
+
+    /// The rest of the travel, at once; the path ends.
+    mutating func flush() -> CGPoint {
+        defer { points = []; caughtUp = true }
+        guard let l = points.last else { return .zero }
+        return advance(to: CGPoint(x: l.x, y: l.y))
+    }
+
+    private mutating func advance(to p: CGPoint) -> CGPoint {
+        defer { sent = p }
+        return CGPoint(x: p.x - sent.x, y: p.y - sent.y)
+    }
+}
+
+// A scroll's path is the fingers' travel in points; a zoom's is the log of their spread in x, so that
+// a given ratio zooms as much wherever along the pinch it happens.
+var scrollPath = FollowedPath(), zoomPath = FollowedPath(), zoomCentre = CGPoint.zero
+var followTimer: Timer?   // runs only while a smoothed gesture has travel left to post
+
+func followFingers() {
+    guard followTimer == nil else { return }
+    let rate = followRate(refresh: CGDisplayCopyDisplayMode(targetDisplay())?.refreshRate ?? 0)
+    let timer = Timer(timeInterval: 1 / rate, repeats: true) { _ in followTick() }
+    RunLoop.main.add(timer, forMode: .common)
+    followTimer = timer
+}
+
+func followTick() {
+    let t = now(), s = scrollPath.step(at: t), z = zoomPath.step(at: t)
+    postScrollStep(s.move); postZoomStep(z.move.x)
+    if s.done && z.done { followTimer?.invalidate(); followTimer = nil }
+}
+
+func postScrollStep(_ m: CGPoint) { if m != .zero { scroll(m.x, m.y, .changed) } }
+func postZoomStep(_ l: Double) { if l != 0 { magnify((exp(l) - 1) * cfg.zoomScale, phase: 2, at: zoomCentre) } }
+
+func beginZoom(at c: CGPoint) {
+    magnify(0, phase: 1, at: c)
+    zoomPath.begin(at: now(), smooth: cfg.smoothGestures); zoomCentre = c
+}
+func endZoom(at c: CGPoint) {
+    if zoomPath.active { postZoomStep(zoomPath.flush().x) }   // catch up with the fingers first
+    magnify(0, phase: 4, at: c)
 }
 
 // MARK: scroll momentum
@@ -261,6 +371,10 @@ func fingerScroll(_ dx: Double, _ dy: Double) {
     let t = now()
     scrollSamples.removeAll { t - $0.t > 0.1 }
     scrollSamples.append((t, dx, dy))
+    if scrollPath.active {   // Smooth Scroll and Zoom: the timer posts it
+        if scrollPath.add(dx, dy, at: t) { followFingers() }
+        return
+    }
     scroll(dx, dy, .changed)
 }
 
@@ -370,6 +484,11 @@ func pinch(_ d: Double, at c: CGPoint) {
         while zoomKeyAcc > zoomKeyStep { zoomKey(true); zoomKeyAcc -= zoomKeyStep }
         while zoomKeyAcc < -zoomKeyStep { zoomKey(false); zoomKeyAcc += zoomKeyStep }
     case "gesture":
+        if zoomPath.active {   // Smooth Scroll and Zoom: the timer posts it
+            zoomCentre = c
+            if d > 0 && zoomPath.add(log(d / pinchLast), 0, at: now()) { followFingers() }
+            return
+        }
         magnify((d / pinchLast - 1) * cfg.zoomScale, phase: 2, at: c)
     default: break
     }
@@ -457,7 +576,7 @@ func commit() {
         case .scroll1: log("scroll end (1 finger)"); endScroll(); startMomentum()
         case .two(let c, let t0, let kind):
             switch kind {
-            case .zoom: if zoomHere == "gesture" { magnify(0, phase: 4, at: c) }; log("zoom end")
+            case .zoom: if zoomHere == "gesture" { endZoom(at: c) }; log("zoom end")
             case .scroll: log("scroll end"); endScroll(); startMomentum()
             case .undecided: if cfg.twoFingerTap && now() - t0 < tapMaxSecs { rightClick(twoStart, "two-finger tap") }
             }
@@ -553,7 +672,7 @@ func commit() {
                         kind = .zoom; pinchLast = zoomAnchor(touchDown: pinchStart, now: d); zoomKeyAcc = 0
                         let app = windowAt(c)?.owner ?? ""
                         zoomHere = cfg.zoomKeyApps.contains(app) ? "keys" : cfg.zoom
-                        if zoomHere == "gesture" { magnify(0, phase: 1, at: c) }
+                        if zoomHere == "gesture" { beginZoom(at: c) }
                         log("zoom start (\(zoomHere)) in \(app), \(moved())")
                     case .scroll:
                         kind = .scroll; scrollSamples = []; beginScroll(); log("scroll start (\(n) fingers), \(moved())")

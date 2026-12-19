@@ -135,6 +135,14 @@ Scrolls carry a trackpad's phases (began, changed, ended, then momentum), so app
 trackpad scrolls: lists stretch at their ends and spring back, and a scroll and its momentum stay
 with the window they started in.
 
+Some panels report out of step with the display, such as the ELAN `04f3:5512` at about 89 Hz
+against a 60 or 120 Hz display: each report's move lands in whichever frame it falls in, so a scroll
+or zoom moves in uneven steps. **Smooth Scroll and Zoom** makes them follow the fingers 12 ms
+behind instead, at a steady 120 samples a second (or the display's refresh, if higher), interpolated
+between reports. It adds about 12 ms of latency (up to 20 ms with the sampling), so it is off by
+default: a screen that reports in step with its display gains nothing from it. The scroll's or
+zoom's full travel is still posted, caught up as the fingers lift, before any momentum.
+
 Two fingers zoom when their spread has changed more than their centre has moved, both counted from
 touch-down; otherwise moving them scrolls. Pinch posts the same magnify gesture event as a trackpad,
 which Safari, Preview, Maps and most native apps understand. The event fields are private, the
@@ -180,9 +188,9 @@ own events, needs Accessibility.
 ### Touchscreens and profiles
 
 Each touch screen MacTouch meets gets a profile, keyed by its USB IDs (and serial number), holding
-what belongs to that screen: its display, calibration, axis fixes, One-Finger Scroll, Long Press
-(time and action) and mode. Everything else is global. A screen that reconnects goes straight back
-to its profile; nothing needs setting up again.
+what belongs to that screen: its display, calibration, axis fixes, One-Finger Scroll, Smooth Scroll
+and Zoom, Long Press (time and action) and mode. Everything else is global. A screen that
+reconnects goes straight back to its profile; nothing needs setting up again.
 
 A new touch screen is paired with its display once. MacTouch shows an orange target on each
 external display that has no touch screen yet, at a different spot on each; the first touch picks
@@ -310,6 +318,7 @@ touch screen is missing; the first lines of the menu say which.
 | Long Press | Hold time, and what a hold does: Right Click, or Hold Left Button (left button down until the lift). Per screen |
 | Scroll Speed | Scroll speed |
 | Scroll Momentum | How a scroll carries on after the lift: Default (keeps 99.8% of its speed every millisecond), Shorter (99.5%), or Off |
+| Smooth Scroll and Zoom | Scrolls and zooms follow the fingers 12 ms behind at a steady rate, for screens that report out of step with the display, such as ~89 Hz panels. Adds about 12 ms of latency; off by default. Per screen; see [How it works](#how-it-works) |
 | Hold Ring Color | Colour of the hold cue ring |
 | Multi-Finger Swipes | Three or four fingers, four only, or off (multi-touch screens only) |
 | Resize Windows at Edges | Drags that start at a window edge resize it |
@@ -319,7 +328,7 @@ touch screen is missing; the first lines of the menu say which.
 | Calibrate Touch… | Run the calibration wizard on the screen touched last |
 | Undo Calibration | Switch back to the calibration before the last change; choose it again to redo |
 | Reset Calibration | Go back to an uncalibrated mapping; Undo restores the calibration |
-| Touchscreens | One submenu per known screen, connected or not: its kind and display; Pair with Display…; Calibrate Touch…, Undo and Reset Calibration; One-Finger Scroll; Mode (Automatic, Multi-Touch, Single Touch, Not a Touchscreen); Forget This Touchscreen |
+| Touchscreens | One submenu per known screen, connected or not: its kind and display; Pair with Display…; Calibrate Touch…, Undo and Reset Calibration; One-Finger Scroll; Smooth Scroll and Zoom; Mode (Automatic, Multi-Touch, Single Touch, Not a Touchscreen); Forget This Touchscreen |
 | Start at Login | Start MacTouch at every login, through a login item in its own bundle (System Settings ▸ General ▸ Login Items). Shown as set up, and greyed out, when `install.sh` or `brew services` starts MacTouch instead |
 | Open Log | Open `~/Library/Logs/MacTouch.log` |
 | Quit MacTouch | Quit until the next login |
@@ -488,6 +497,7 @@ switches take `=false` to turn them off.
 | `--hold-left-button` | off | A long press holds the left button down until the lift, instead of right-clicking |
 | `--scroll-scale=`, `--invert-scroll` | `1.0`, off | Scroll speed and direction |
 | `--momentum=` | `0.998` | Share of a scroll's speed kept every millisecond after the lift (UIScrollView's normal rate); `0` turns momentum off |
+| `--smooth-gestures` | off | Scrolls and zooms follow the fingers 12 ms behind at a steady rate, for screens that report out of step with the display; adds about 12 ms of latency |
 | `--zoom=` | `gesture` | Pinch as trackpad magnify (`gesture`), ⌘+/⌘− (`keys`) or `off` |
 | `--zoom-scale=` | `1.0` | Pinch sensitivity |
 | `--zoom-key-apps=` | none | Apps where pinch sends ⌘+/⌘− |
@@ -505,10 +515,10 @@ switches take `=false` to turn them off.
 
 App names are window owner names, usually the name shown in Activity Monitor.
 
-`--vid`, `--pid`, `--display`, the axis fixes, `--cal`, `--one-finger-scroll`, `--hold` and
-`--hold-left-button` are screen settings: `--save` stores them in the profile for `--vid`/`--pid`
-(made if missing), or in the only profile when no `--vid` is given. Settings from 3.0 and older
-become the first screen's profile.
+`--vid`, `--pid`, `--display`, the axis fixes, `--cal`, `--one-finger-scroll`, `--hold`,
+`--hold-left-button` and `--smooth-gestures` are screen settings: `--save` stores them in the
+profile for `--vid`/`--pid` (made if missing), or in the only profile when no `--vid` is given.
+Settings from 3.0 and older become the first screen's profile.
 
 Other touch screens work if their controller is a HID digitizer with Finger collections (usage page
 `0x0D`, usage `0x22`) holding tip switch and X/Y, or an absolute-position mouse (X/Y not relative,
