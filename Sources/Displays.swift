@@ -173,13 +173,16 @@ func axWindow(of e: AXUIElement) -> AXUIElement? {
 // about their size. Within buttonReach of one, a touch is aimed at it. They sit in a window's top
 // 40 pt, even under a tall toolbar, so only touches within buttonBand of the top look for them.
 let buttonReach = 20.0, buttonBand = 60.0
-func windowButtons(of hit: AXUIElement?) -> [CGRect] {
-    guard let hit, let w = axWindow(of: hit) else { return [] }
-    return [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute, kAXFullScreenButtonAttribute]
-        .compactMap { axElement(axAttr(w, $0)).flatMap(axFrame) }
+// A full-screen window hides its buttons until the pointer reaches the top edge, yet still reports
+// where they would be: the top left of its content keeps its double taps.
+func windowButtons(of hit: AXUIElement?) -> (frames: [CGRect], fullScreen: Bool) {
+    guard let hit, let w = axWindow(of: hit) else { return ([], false) }
+    if axAttr(w, "AXFullScreen") as? Bool == true { return ([], true) }
+    return ([kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute, kAXFullScreenButtonAttribute]
+        .compactMap { axElement(axAttr(w, $0)).flatMap(axFrame) }, false)
 }
-func nearWindowButton(_ p: CGPoint, _ buttons: [CGRect]) -> Bool {
-    buttons.contains { $0.insetBy(dx: -buttonReach, dy: -buttonReach).contains(p) }
+func nearWindowButton(_ p: CGPoint, _ buttons: [CGRect], fullScreen: Bool = false) -> Bool {
+    !fullScreen && buttons.contains { $0.insetBy(dx: -buttonReach, dy: -buttonReach).contains(p) }
 }
 
 // A touch within cfg.edge points of a normal window's left, right or bottom edge, or just above its

@@ -98,6 +98,49 @@ func runSelfTest() -> Never {
     expect(!pointerSettled(since: 0.02), "a drag 20 ms after the pointer came from another display waits")
     expect(!pointerSettled(since: 0.1), "100 ms after the jump it still waits")
     expect(pointerSettled(since: 0.15) && pointerSettled(since: 0.6), "from 150 ms after the jump it starts")
+    // Lifting while a drag waits for the pointer: a short move still taps, a long one clicks nowhere,
+    // and the log says which.
+    let shortLift = liftBeforeSettle(travel: 18, clicks: 1), longLift = liftBeforeSettle(travel: 45, clicks: 1)
+    expect(shortLift.tap && shortLift.what.contains("tap x1"), "a short drag lifted before the pointer settled is a tap: \(shortLift.what)")
+    expect(!longLift.tap && longLift.what.contains("not made"), "a long one clicks nowhere: \(longLift.what)")
+    let selectLift = liftBeforeSettle(travel: 18, clicks: 2)
+    expect(selectLift.tap && selectLift.what.contains("double-tap drag") && selectLift.what.contains("tap x2"),
+           "a quick double-tap drag says it became a double click: \(selectLift.what)")
+    // A long press never fires for a touch whose drag is waiting to press.
+    expect(holdMayFire(canHold: true, clicks: 1, dragWaiting: false), "a resting touch may hold")
+    expect(!holdMayFire(canHold: true, clicks: 1, dragWaiting: true), "a touch that moved and waits to drag never right-clicks")
+    expect(!holdMayFire(canHold: true, clicks: 2, dragWaiting: false), "a second tap never holds")
+    expect(!holdMayFire(canHold: false, clicks: 1, dragWaiting: false), "nor a title-bar press")
+    // A full-screen window's hidden buttons leave the top left of its content to double taps.
+    expect(!nearWindowButton(CGPoint(x: 26, y: 59), buttons, fullScreen: true), "full screen: no window-button rule")
+
+    // Wiring, with mouse events recorded instead of posted and log lines silenced.
+    func silently(_ f: () -> Void) {
+        fflush(stdout); let saved = dup(1), null = open("/dev/null", O_WRONLY)
+        dup2(null, 1); f(); fflush(stdout); dup2(saved, 1); close(saved); close(null)
+    }
+    var posted: [CGEventType] = []
+    eventSink = { t, _ in posted.append(t) }
+    let landed = CGPoint(x: 500, y: 40), moved = CGPoint(x: 530, y: 40)
+    func pressDrag(arrived: Double?) {
+        posted = []; pressSeq += 1; mode = .pending(landed, pressSeq); settleWait = nil
+        pointerArrivedAt = arrived.map { now() - $0 }
+        silently { startDrag(landed, moved) }
+    }
+    func dragging() -> Bool { if case .dragging = mode { return true }; return false }
+    pressDrag(arrived: 0.05)
+    expect(posted.isEmpty && !dragging() && settleWait != nil, "50 ms after a jump the drag waits: posted \(posted.map(\.rawValue))")
+    pressDrag(arrived: 0.2)
+    expect(posted == [.mouseMoved, .leftMouseDown, .leftMouseDragged] && dragging() && settleWait == nil,
+           "200 ms after a jump the drag presses at the press point: posted \(posted.map(\.rawValue))")
+    pressDrag(arrived: nil)
+    expect(posted == [.mouseMoved, .leftMouseDown, .leftMouseDragged] && dragging(), "no jump: the drag presses at once")
+    pressNearButtons = true; pressClicks = 1; recordTap(at: landed)
+    expect(lastTapNearButtons, "a tap at the window buttons is remembered as one")
+    pressNearButtons = false; recordTap(at: moved)
+    expect(!lastTapNearButtons, "and a tap elsewhere as not")
+    eventSink = nil; mode = .idle; settleWait = nil; pointerArrivedAt = nil; lastTapTime = 0; clicks = 1
+
     // A finger rolling 15 pt in a title bar does not move the window; elsewhere 15 pt is a move.
     expect(pressMoveTol(clicks: 1, titlebar: true) > 15, "a title bar press may wobble 15 pt")
     expect(pressMoveTol(clicks: 1, titlebar: false) < 15, "elsewhere a 15 pt move drags or scrolls")

@@ -120,7 +120,9 @@ since MacTouch started) it stays at the last touch. Hover effects end when the p
 menu on a web page that opens on hover closes again. Turn it off under **Return Pointer After
 Touch** in the menu. A drag that begins as the pointer arrives from another display presses the
 button only 150 ms after the pointer got there, as a mouse would: window drags pressed sooner often
-left the window where it was. The window then catches up with the finger.
+left the window where it was. The window then catches up with the finger. A finger lifted before
+then taps if it moved little (a quick double-tap drag double-clicks) and clicks nothing if it moved
+farther; the log says which.
 
 A tap clicks on lift, where the finger rested (the median of its positions), so a hold can still
 become a right click. As a finger lifts, many panels report one last position 10 pt or more away;
@@ -134,7 +136,8 @@ only if it lands on the same thing (by Accessibility): a quick second try after 
 button next to it, is a click of its own, not a double click. Within 20 pt of a window's close,
 minimise and zoom buttons every touch is a single click, and the next one does not continue it: a
 retry after a miss would otherwise double-click the title bar, which zooms the window and moves its
-buttons out from under the finger. Elsewhere on a title bar a double tap still zooms.
+buttons out from under the finger. Elsewhere on a title bar, and in full-screen windows, a double
+tap still zooms or double-clicks.
 
 Scrolls carry a trackpad's phases (began, changed, ended, then momentum), so apps treat them as
 trackpad scrolls: lists stretch at their ends and spring back, and a scroll and its momentum stay
