@@ -44,6 +44,7 @@ final class TouchDevice {
     var display: CGDirectDisplayID?   // its profile's display, while connected
     var slots: [Int: Slot] = [:]
     var lastReport = 0.0, touching = false
+    var noted = Set<InputUsage>()   // fields whose out-of-range values have been logged
 
     init(_ d: IOHIDDevice) {
         func int(_ k: String) -> Int { (IOHIDDeviceGetProperty(d, k as CFString) as? NSNumber)?.intValue ?? 0 }
@@ -347,12 +348,11 @@ func pruneDeadServices() {
 /// X and Y twice each that way; macOS hands over both copies as one value with the Report Size of all
 /// of them (32 bits for two 16-bit copies), which as an integer is far out of range and put every
 /// touch in a corner. Copies are packed from the lowest bit up.
-/// macOS also gives Report Count > 1 to the first element of a usage range (Usage Minimum X, Usage
-/// Maximum Y, Report Count 2), whose value is one ordinary field. The two look alike, so a value is
-/// unpacked only when it is outside the logical range, a copy is wide enough for that range, and the
-/// first copy is inside it. Anything else is left as the integer macOS gave. What this cannot tell
-/// apart: a usage-range field whose range fits in a fraction of it (maximum 200 in 16 bits) reporting
-/// past its maximum, which no touch X or Y has been seen to declare.
+/// macOS also gives Report Count > 1 to every element of a usage range (Usage Minimum X, Usage
+/// Maximum Y, Report Count 2: X and Y each say 2), whose value is one ordinary field. The report
+/// descriptor tells the two apart (inputLayouts), and a range field is never passed here. Without it to
+/// go by, a value is unpacked only when it is outside the logical range, a copy is wide enough for that
+/// range, and the first copy is inside it. Anything else is left as the integer macOS gave.
 func firstCopy(_ integer: Int, bytes: [UInt8], size: Int, count: Int, lo: Int, hi: Int) -> Int {
     guard count > 1, integer < lo || integer > hi else { return integer }
     let bits = size / count, signed = lo < 0
@@ -366,14 +366,135 @@ func firstCopy(_ integer: Int, bytes: [UInt8], size: Int, count: Int, lo: Int, h
     return first < lo || first > hi ? integer : first
 }
 
+/// How a report descriptor lays out a usage's input fields. Through IOHIDElement, a usage sent several
+/// times (Usage X, Report Count 2) and each usage of a usage range (Usage Minimum X, Usage Maximum Y,
+/// Report Count 2) look the same: Report Count 2, a Report Size, a value as long as that size, and
+/// neighbours with the next cookie and usage. Only the first packs copies into one value, and only
+/// the descriptor says which it is (issue #4).
+enum FieldLayout: String {
+    case copies     // one usage, several fields: macOS packs them into one value
+    case ownField   // a field of its own: a usage range, or a usage listed for each field
+    case both       // declared both ways in one report: no telling which element is which
+    case unknown    // no descriptor, or the usage is not in it
+}
+
+struct InputUsage: Hashable { let report: UInt32, page: UInt32, usage: UInt32 }
+
+/// The layout of each input usage a report descriptor declares as variable data (padding and arrays
+/// are left out), per report ID. A main item's usages take its fields in order, a usage range one
+/// field per usage, and the last usage listed also takes the fields left over (HID 1.11, 6.2.2.8):
+/// copies if that makes more than one. A usage's page is the Usage Page when it is declared, unless
+/// the usage is 4 bytes long and carries its own, as Apple's parser reads it.
+func inputLayouts(_ d: [UInt8]) -> [InputUsage: FieldLayout] {
+    var layouts: [InputUsage: FieldLayout] = [:]
+    var page = 0, report = 0, count = 0, pushed: [(Int, Int, Int)] = []
+    var usages: [ClosedRange<Int>] = [], rangeMin: Int?, rangeMax: Int?   // locals: page << 16 | usage
+    func set(_ u: Int, _ l: FieldLayout) {
+        let k = InputUsage(report: UInt32(report), page: UInt32(u >> 16), usage: UInt32(u & 0xFFFF))
+        layouts[k] = layouts[k].map { $0 == l ? l : .both } ?? l
+    }
+    func assignFields() {
+        var field = 0
+        for (k, u) in usages.enumerated() {
+            if k == usages.count - 1, u.count == 1 { set(u.lowerBound, count - field > 1 ? .copies : .ownField); break }
+            for x in u.prefix(256) { set(x, .ownField) }   // bounded: a range can span 65536 usages
+            field += u.count
+        }
+    }
+    var i = 0
+    while i < d.count {
+        let prefix = d[i]
+        if prefix == 0xFE { i += 3 + (i + 1 < d.count ? Int(d[i + 1]) : 0); continue }   // long item
+        let n = [0, 1, 2, 4][Int(prefix & 3)]
+        guard i + n < d.count else { break }
+        let v = d[(i + 1)..<(i + 1 + n)].reversed().reduce(0) { $0 << 8 | Int($1) }
+        let usage = n == 4 ? v : page << 16 | v
+        i += 1 + n
+        switch prefix & 0xFC {
+        case 0x04: page = v                                 // Usage Page
+        case 0x84: report = v                               // Report ID
+        case 0x94: count = v                                // Report Count
+        case 0xA4: pushed.append((page, report, count))     // Push
+        case 0xB4: if let p = pushed.popLast() { (page, report, count) = p }   // Pop
+        case 0x08: usages.append(usage...usage)             // Usage
+        case 0x18: rangeMin = usage                         // Usage Minimum
+        case 0x28: rangeMax = usage                         // Usage Maximum
+        case 0x80, 0x90, 0xB0, 0xA0, 0xC0:                  // a main item ends its local items
+            if prefix & 0xFC == 0x80, v & 3 == 2, count > 0 { assignFields() }   // Input, Data, Variable
+            usages = []; rangeMin = nil; rangeMax = nil
+        default: break
+        }
+        if let a = rangeMin, let b = rangeMax { usages.append(min(a, b)...max(a, b)); rangeMin = nil; rangeMax = nil }
+    }
+    return layouts
+}
+
+/// How e's device declares it, worked out on its first value out of range and kept on the element.
+func inputLayout(of e: IOHIDElement) -> FieldLayout {
+    let key = "MacTouchInputLayout" as CFString
+    if let s = IOHIDElementGetProperty(e, key) as? String, let l = FieldLayout(rawValue: s) { return l }
+    let d = (IOHIDDeviceGetProperty(IOHIDElementGetDevice(e), kIOHIDReportDescriptorKey as CFString) as? Data).map { [UInt8]($0) } ?? []
+    let l = inputLayouts(d)[InputUsage(report: IOHIDElementGetReportID(e), page: IOHIDElementGetUsagePage(e), usage: IOHIDElementGetUsage(e))] ?? .unknown
+    IOHIDElementSetProperty(e, key, l.rawValue as CFString)
+    return l
+}
+
+/// What MacTouch reads from a value outside its logical range, of a field macOS gives with Report
+/// Count > 1: a field of its own as macOS gives it, copies (or a field the descriptor does not settle)
+/// as their first copy if that is in range.
+func outOfRangeValue(_ integer: Int, bytes: [UInt8], size: Int, count: Int, lo: Int, hi: Int, layout: FieldLayout) -> Int {
+    layout == .ownField ? integer : firstCopy(integer, bytes: bytes, size: size, count: count, lo: lo, hi: hi)
+}
+
+/// The fields MacTouch reads, by name, for log lines about them.
+func fieldName(page: UInt32, usage: UInt32) -> String? {
+    switch (page, usage) {
+    case (0x01, 0x30): return "X"
+    case (0x01, 0x31): return "Y"
+    case (0x0D, 0x42): return "Tip Switch"
+    case (0x09, 0x01): return "button 1"
+    default: return nil
+    }
+}
+
+/// The log line for a field macOS gives with Report Count > 1 sending a value out of range: what
+/// MacTouch made of it and why, so a wrong guess can be reported (issue #4).
+func outOfRangeNote(_ field: String, raw: Int, bytes: [UInt8], used: Int, size: Int, count: Int, lo: Int, hi: Int, layout: FieldLayout) -> String {
+    let rawHex = "0x" + bytes.reversed().map { String(format: "%02x", $0) }.joined()
+    let why: String
+    switch layout {
+    case .copies: why = "the descriptor sends it \(count) times"
+    case .ownField: why = "the descriptor gives it a field of its own, as in a usage range"
+    case .both: why = "the descriptor declares it both ways, so going by the range"
+    case .unknown: why = "no descriptor to say, so going by the range"
+    }
+    let what = used != raw
+        ? "\(field) arrives as \(count) packed copies (raw \(rawHex), report size \(size), range \(lo)...\(hi); \(why)); using the first, \(used)"
+        : "\(field) sent \(raw) (raw \(rawHex)), outside its range \(lo)...\(hi) (report count \(count), report size \(size); \(why)); left as is"
+    return what + ". If touches land in the wrong place, open an issue with this line and `MacTouch --probe --raw` output"
+}
+
+/// A value outside its logical range from a field macOS gives with Report Count > 1 (see firstCopy):
+/// read by its descriptor's layout, and logged once per usage.
+func readOutOfRange(_ t: TouchDevice, _ e: IOHIDElement, _ value: IOHIDValue, _ n: Int, count: Int, lo: Int, hi: Int) -> Int {
+    let bytes = [UInt8](UnsafeBufferPointer(start: IOHIDValueGetBytePtr(value), count: IOHIDValueGetLength(value)))
+    let size = Int(IOHIDElementGetReportSize(e)), layout = inputLayout(of: e)
+    let v = outOfRangeValue(n, bytes: bytes, size: size, count: count, lo: lo, hi: hi, layout: layout)
+    let page = IOHIDElementGetUsagePage(e), usage = IOHIDElementGetUsage(e)
+    if let field = fieldName(page: page, usage: usage),
+       t.noted.insert(InputUsage(report: IOHIDElementGetReportID(e), page: page, usage: usage)).inserted {
+        log("\(t.label): " + outOfRangeNote(field, raw: n, bytes: bytes, used: v, size: size, count: count, lo: lo, hi: hi, layout: layout))
+    }
+    return v
+}
+
 let valueCB: IOHIDValueCallback = { _, _, _, value in
     let e = IOHIDValueGetElement(value)
     guard let t = devices[ObjectIdentifier(IOHIDElementGetDevice(e))], t.kind != .notTouch else { return }
     let page = IOHIDElementGetUsagePage(e), usage = IOHIDElementGetUsage(e)
     let n = IOHIDValueGetIntegerValue(value), count = Int(IOHIDElementGetReportCount(e))
     let lo = IOHIDElementGetLogicalMin(e), hi = IOHIDElementGetLogicalMax(e)
-    let v = count > 1 && (n < lo || n > hi) ? firstCopy(n, bytes: [UInt8](UnsafeBufferPointer(start: IOHIDValueGetBytePtr(value), count: IOHIDValueGetLength(value))),
-                                  size: Int(IOHIDElementGetReportSize(e)), count: count, lo: lo, hi: hi) : n   // in range: one field
+    let v = count > 1 && (n < lo || n > hi) ? readOutOfRange(t, e, value, n, count: count, lo: lo, hi: hi) : n   // in range: one field
     let parent = IOHIDElementGetParent(e)
     if logValues {
         let p = parent.map { "\(hex(IOHIDElementGetUsagePage($0)))/\(hex(IOHIDElementGetUsage($0)))#\(IOHIDElementGetCookie($0))" } ?? "-"
