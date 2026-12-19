@@ -132,15 +132,25 @@ func toScreen(_ f: CGPoint) -> CGPoint {
     return CGPoint(x: (b.minX + f.x * (b.width - 1)).rounded(), y: (b.minY + f.y * (b.height - 1)).rounded())
 }
 
-// Owner of the topmost real window under p. Skips windows that cover the whole display: the Dock,
-// Notification Center and the Accessibility Keyboard all keep transparent full-screen layers.
+// Windows a touch never lands on: invisible ones; ones that cover the whole display (the Dock,
+// Notification Center and the Accessibility Keyboard all keep transparent full-screen layers); and the
+// pointer itself. WindowServer lists the pointer as a 23 x 22 pt "Cursor" window at times, notably
+// just after it moved to another display. MacTouch moves it to the finger before it looks, so the
+// pointer was found instead of the title bar under it ("down in Window Server" in logs).
+let cursorLevel = Int(CGWindowLevelForKey(.cursorWindow))
+func passesThrough(layer: Int, alpha: Double, frame r: CGRect, display: CGRect) -> Bool {
+    alpha == 0 || r.contains(display) || layer >= cursorLevel
+}
+
+// Owner of the topmost real window under p.
 func windowAt(_ p: CGPoint) -> (owner: String, frame: CGRect, layer: Int)? {
     guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
     else { return nil }
     let disp = CGDisplayBounds(targetDisplay())
     for w in list {
         guard let bd = w[kCGWindowBounds as String], let r = CGRect(dictionaryRepresentation: bd as! CFDictionary) else { continue }
-        if (w[kCGWindowAlpha as String] as? Double ?? 1) == 0 || r.contains(disp) { continue }
+        if passesThrough(layer: w[kCGWindowLayer as String] as? Int ?? 0, alpha: w[kCGWindowAlpha as String] as? Double ?? 1,
+                         frame: r, display: disp) { continue }
         if r.contains(p) { return (w[kCGWindowOwnerName as String] as? String ?? "", r, w[kCGWindowLayer as String] as? Int ?? 0) }
     }
     return nil
@@ -195,7 +205,8 @@ func edgeGrab(_ p: CGPoint) -> CGPoint? {
     let disp = CGDisplayBounds(targetDisplay()), t = cfg.edge
     for w in list {
         guard let bd = w[kCGWindowBounds as String], let r = CGRect(dictionaryRepresentation: bd as! CFDictionary) else { continue }
-        if (w[kCGWindowAlpha as String] as? Double ?? 1) == 0 || r.contains(disp) { continue }
+        if passesThrough(layer: w[kCGWindowLayer as String] as? Int ?? 0, alpha: w[kCGWindowAlpha as String] as? Double ?? 1,
+                         frame: r, display: disp) { continue }
         guard r.insetBy(dx: -t, dy: -t).contains(p) else { continue }
         guard (w[kCGWindowLayer as String] as? Int ?? 0) == 0 else { return nil }   // the topmost window here decides
         var q = p

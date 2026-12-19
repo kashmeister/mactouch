@@ -139,7 +139,9 @@ button next to it, is a click of its own, not a double click. Within 20 pt of a 
 minimise and zoom buttons every touch is a single click, and the next one does not continue it: a
 retry after a miss would otherwise double-click the title bar, which zooms the window and moves its
 buttons out from under the finger. Elsewhere on a title bar, and in full-screen windows, a double
-tap still zooms or double-clicks.
+tap still zooms or double-clicks. Moved in a title bar, a touch that continues a tap drags the
+window instead of selecting: panels drop a resting finger for a moment, which splits one press into
+a tap and a second touch.
 
 Scrolls carry a trackpad's phases (began, changed, ended, then momentum), so apps treat them as
 trackpad scrolls: lists stretch at their ends and spring back, and a scroll and its momentum stay
