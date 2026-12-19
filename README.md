@@ -127,8 +127,9 @@ Scrolls carry a trackpad's phases (began, changed, ended, then momentum), so app
 trackpad scrolls: lists stretch at their ends and spring back, and a scroll and its momentum stay
 with the window they started in.
 
-Pinch posts the same magnify gesture event as a trackpad, which Safari, Preview, Maps and most
-native apps understand. The event fields are private, the technique used by
+Two fingers zoom when their spread has changed more than their centre has moved, both counted from
+touch-down; otherwise moving them scrolls. Pinch posts the same magnify gesture event as a trackpad,
+which Safari, Preview, Maps and most native apps understand. The event fields are private, the technique used by
 [Mac Mouse Fix](https://github.com/noah-nuebling/mac-mouse-fix). In apps listed as zoom-key apps,
 pinch sends ⌘+ / ⌘− instead.
 

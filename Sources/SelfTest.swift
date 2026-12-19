@@ -97,7 +97,8 @@ func runSelfTest() -> Never {
 
     // Two fingers: spread and centre travel decide between pinch and scroll.
     expect(twoFingerKind(spread: 22, centre: 11, zoom: true) == .zoom, "one finger still, the other moving: pinch")
-    expect(twoFingerKind(spread: 9, centre: 4, zoom: true) == .undecided, "too little movement to tell")
+    expect(twoFingerKind(spread: 15, centre: 5, zoom: true) == .undecided, "a spread change up to pinchTol is not yet a pinch")
+    expect(twoFingerKind(spread: 16, centre: 5, zoom: true) == .zoom, "past pinchTol it is")
     expect(twoFingerKind(spread: 3, centre: 12, zoom: true) == .scroll, "centre moved, spread kept: scroll")
     expect(twoFingerKind(spread: 22, centre: 11, zoom: false) == .scroll, "zoom off: the centre moving scrolls")
     // The same on tracks, one report per step, fingers starting 120 pt apart side by side; 3 pt per report
@@ -117,7 +118,7 @@ func runSelfTest() -> Never {
         (CGPoint(x: 500 + ax, y: 400 + ay), CGPoint(x: 620 + bx, y: 400 + by))
     }
     let pinchOut = twoFingers { i in fingers(0, 0, 3 * i, 0) }
-    expect(pinchOut.0 == .zoom && pinchOut.1 < 7, "one-finger pinch out zooms before its centre passes moveTol: \(pinchOut)")
+    expect(pinchOut.0 == .zoom && pinchOut.1 < 8, "one-finger pinch out zooms (it used to scroll on report 7): \(pinchOut)")
     expect(twoFingers { i in fingers(0, 0, -2.6 * i, 1.5 * i) }.0 == .zoom, "one-finger pinch in, at 30° to the fingers' line")
     expect(twoFingers { i in fingers(2 * i, 0, -2 * i, 0) }.0 == .zoom, "two-finger pinch in")
     expect(twoFingers(zoom: false) { i in fingers(0, 0, 3 * i, 0) } == (.scroll, 7), "zoom off: a pinch scrolls")
@@ -127,6 +128,10 @@ func runSelfTest() -> Never {
     expect(twoFingers { i in fingers(0, 3 * i, 0.6 * i, 3 * i) } == (.scroll, 4), "scroll with the spread changing slightly")
     expect(twoFingers { i in fingers(0, 3 * i, i.truncatingRemainder(dividingBy: 2) * 3 - 1.5, 3 * i) } == (.scroll, 4), "scroll with jitter")
     expect(twoFingers { i in fingers(3 * i, 0, 3 * max(i - 1, 0), 0) } == (.scroll, 4), "scroll with one finger a report behind")
+    // Along the fingers' line, a finger that starts ahead is a one-finger pinch until the other follows:
+    // up to pinchTol ahead it is still a scroll, beyond it a pinch.
+    expect(twoFingers { i in fingers(3 * i, 0, 3 * max(i - 5, 0), 0) } == (.scroll, 6), "scroll along the line, one finger 15 pt ahead")
+    expect(twoFingers { i in fingers(3 * i, 0, 3 * max(i - 6, 0), 0) }.0 == .zoom, "one finger 18 pt ahead along the line: pinch")
     expect(twoFingers(reports: 5) { i in fingers(0, -3 * i, 0, 3 * i) }.0 == .undecided, "a slight twist decides nothing")
     // A two-finger tap: still, then one finger's lift-off jump on its last report.
     for jump in [15.0, 22.0] {

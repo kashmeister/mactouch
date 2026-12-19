@@ -17,7 +17,7 @@ enum Mode {
 }
 
 let heldRightClickSecs = 0.5   // one-finger scroll: holding still this long after the hold right-clicks
-let moveTol = 10.0, tapMaxSecs = 0.35, dblDist = 60.0, followTol = 20.0, zoomKeyStep = log(1.25)
+let moveTol = 10.0, tapMaxSecs = 0.35, dblDist = 60.0, followTol = 20.0, pinchTol = 15.0, zoomKeyStep = log(1.25)
 // A touch-down this soon after a tap, and this close to it, continues it: a double or triple tap, or,
 // if it moves, a double- or triple-click drag (select by word or by line). Fingers land less precisely
 // and come back more slowly than a mouse button, so the window is 0.75 s, or the system's double-click
@@ -378,10 +378,12 @@ func pinch(_ d: Double, at c: CGPoint) {
 /// Two fingers' moves since they landed decide what they do: a pinch changes their spread more than
 /// it moves their centre, a scroll moves the centre with little change of spread. Most pinches hold one
 /// finger still and move the other, which changes the spread twice as much as it moves the centre, so
-/// the two are compared as soon as either passes moveTol; a separate, larger threshold for the spread
-/// let the centre pass moveTol first and made such pinches scroll.
+/// a pinch wins whenever the spread has changed more, even after the centre passed moveTol. The spread
+/// must pass pinchTol, more than moveTol because two fingers wobble independently: a smaller threshold
+/// took two-finger taps and unsteady scrolls as pinches. A one-finger pinch reaches it with its centre
+/// moved 7.5 pt.
 func twoFingerKind(spread dd: Double, centre dc: Double, zoom: Bool) -> Two {
-    if zoom && dd > moveTol && dd > dc { return .zoom }
+    if zoom && dd > pinchTol && dd > dc { return .zoom }
     return dc > moveTol ? .scroll : .undecided
 }
 
@@ -539,7 +541,7 @@ func commit() {
         case .two(let last, let t0, var kind):
             if n == lastN {   // finger count changed -> re-anchor instead of jumping
                 if case .undecided = kind {
-                    let dd = abs(d - pinchStart), dc = dist(c, twoStart), moved = "spread \(Int(dd)) pt, centre \(Int(dc)) pt"
+                    let dd = abs(d - pinchStart), dc = dist(c, twoStart), moved = { "spread \(Int(dd)) pt, centre \(Int(dc)) pt" }
                     switch confirmedTwoFingerKind(spread: dd, centre: dc, zoom: cfg.zoom != "off") {
                     case .zoom:
                         // From the spread at touch-down, so the travel before the pinch was recognised counts.
@@ -547,9 +549,9 @@ func commit() {
                         let app = windowAt(c)?.owner ?? ""
                         zoomHere = cfg.zoomKeyApps.contains(app) ? "keys" : cfg.zoom
                         if zoomHere == "gesture" { magnify(0, phase: 1, at: c) }
-                        log("zoom start (\(zoomHere)) in \(app), \(moved)")
+                        log("zoom start (\(zoomHere)) in \(app), \(moved())")
                     case .scroll:
-                        kind = .scroll; scrollSamples = []; beginScroll(); log("scroll start (\(n) fingers), \(moved)")
+                        kind = .scroll; scrollSamples = []; beginScroll(); log("scroll start (\(n) fingers), \(moved())")
                     case .undecided: break
                     }
                 }
