@@ -388,12 +388,17 @@ struct ServiceUsage: Hashable { let service: UInt64, usage: InputUsage }
 /// field per usage, and the last usage listed also takes the fields left over (HID 1.11, 6.2.2.8):
 /// copies if that makes more than one. A usage's page is the Usage Page when it is declared, unless
 /// the usage is 4 bytes long and carries its own, as Apple's parser reads it.
-func inputLayouts(_ d: [UInt8]) -> [InputUsage: FieldLayout] {
-    var layouts: [InputUsage: FieldLayout] = [:]
+/// Time and memory are bounded whatever the descriptor: after `limit` usages recorded (the same one
+/// again counts too), or as many local usages or Pushes piled up, it stops, and the usages it has not
+/// reached read .unknown (the range decides, as before). A touchscreen declares a few dozen.
+func inputLayouts(_ d: [UInt8], limit: Int = 4096) -> [InputUsage: FieldLayout] {
+    var layouts: [InputUsage: FieldLayout] = [:], recorded = 0
     var page = 0, report = 0, count = 0, pushed: [(Int, Int, Int)] = []
     var usages: [ClosedRange<Int>] = [], rangeMin: Int?, rangeMax: Int?   // locals: page << 16 | usage
     func set(_ u: Int, _ l: FieldLayout) {
         let k = InputUsage(report: UInt32(report), page: UInt32(u >> 16), usage: UInt32(u & 0xFFFF))
+        guard recorded < limit else { return }
+        recorded += 1
         layouts[k] = layouts[k].map { $0 == l ? l : .both } ?? l
     }
     func assignFields() {
@@ -406,7 +411,7 @@ func inputLayouts(_ d: [UInt8]) -> [InputUsage: FieldLayout] {
         }
     }
     var i = 0
-    while i < d.count {
+    while i < d.count, recorded < limit, usages.count < limit, pushed.count < limit {
         let prefix = d[i]
         if prefix == 0xFE { i += 3 + (i + 1 < d.count ? Int(d[i + 1]) : 0); continue }   // long item
         let n = [0, 1, 2, 4][Int(prefix & 3)]

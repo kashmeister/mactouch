@@ -205,11 +205,20 @@ func runSelfTest() -> Never {
     expect(layouts([0x09, 0x30, 0x95, 0x02, 0x81]).isEmpty && layouts([0xFE, 0x40]).isEmpty, "a cut-off descriptor does not trap")
     expect(inputLayouts([]).isEmpty, "no descriptor: no layouts")
     // Hostile descriptors: usage ranges of 2^48 usages (Usage Page 0xFFFFFFFF) whose sizes add up past
-    // Int.max, and a range of 2^32 usages, are counted without trapping and noted 256 usages at most.
+    // Int.max (with the parser's limit lifted, as the limit alone keeps the sum short of it), and a range
+    // of 2^32 usages, are counted without trapping and noted 256 usages at most.
     let huge = inputLayouts([0x95, 0x02, 0x07, 0xFF, 0xFF, 0xFF, 0xFF] + Array(repeating: [0x1B, 0, 0, 0, 0, 0x29, 0xFF], count: 40000).joined()
-                            + [0x0B, 0x30, 0x00, 0x01, 0x00, 0x81, 0x02])
+                            + [0x0B, 0x30, 0x00, 0x01, 0x00, 0x81, 0x02], limit: 100_000)
     expect(huge.count == 257 && layout(huge, 0x30, report: 0) == .ownField, "ranges adding up past Int.max: no trap, and no fields left for X")
     expect(inputLayouts([0x95, 0x02, 0x1B, 0, 0, 0, 0, 0x2B, 0xFF, 0xFF, 0xFF, 0xFF, 0x81, 0x02]).count == 256, "a range of 2^32 usages: 256 noted")
+    // At 4096 usages the parser stops; what it recorded before keeps its kind, the rest reads unknown.
+    let many = inputLayouts([0x05, 0x01, 0x95, 0x01] + (0..<5000).flatMap { [0x0A, UInt8($0 & 0xFF), UInt8($0 >> 8), 0x81, 0x02] as [UInt8] })
+    expect(many.count == 4096 && layout(many, 0, report: 0) == .ownField && layout(many, 4095, report: 0) == .ownField && layout(many, 4096, report: 0) == nil,
+           "5000 usages: 4096 recorded, the rest unknown")
+    let piled = inputLayouts([0x05, 0x01, 0x95, 0x02, 0x09, 0x30, 0x81, 0x02] + Array(repeating: [0x09, 0x31], count: 10000).joined() + [0x81, 0x02])
+    expect(piled.count == 1 && layout(piled, 0x30, report: 0) == .copies, "10000 usages in one item: stopped there, X before it kept")
+    let pushes = inputLayouts([0x05, 0x01, 0x95, 0x02, 0x09, 0x30, 0x81, 0x02] + Array(repeating: 0xA4, count: 10000) + [0x09, 0x31, 0x81, 0x02])
+    expect(pushes.count == 1 && layout(pushes, 0x31, report: 0) == nil, "10000 Pushes: stopped there, no trap")
     // A range field of 0...200 in 16 bits sending 261 (0x0105) would unpack to 5 by the range alone;
     // with the descriptor saying it is a field of its own, it stays 261.
     let gap = (v: 0x0105, bytes: le(0x0105, 2))
