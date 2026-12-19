@@ -67,6 +67,14 @@ func runSelfTest() -> Never {
     expect(v.map { abs($0.x) < 1e-6 && abs($0.y - 1000) < 1e-6 } == true, "release speed 1000 pt/s, without the lift-off jump: \(String(describing: v))")
     expect(releaseVelocity(flick, at: 100.2) == nil, "no momentum after the finger stopped")
 
+    // Contact collections: Finger on every controller, the others only on the controller listed with them.
+    let quanta = USBID(0x0408, 0x3000), other = USBID(0x222A, 0x0001)
+    expect(isContactCollection(page: 0x0D, usage: 0x22, on: other), "a Finger collection holds a contact")
+    expect(isContactCollection(page: 0x0D, usage: 0x22, on: quanta), "Quanta 0408:3000: its Finger collection holds a contact")
+    expect(isContactCollection(page: 0x01, usage: 0x42, on: quanta), "Quanta 0408:3000: its 0x01/0x42 collection holds its second contact")
+    expect(!isContactCollection(page: 0x01, usage: 0x42, on: other), "a 0x01/0x42 collection is no contact on other controllers")
+    expect(!isContactCollection(page: 0x0D, usage: 0x04, on: quanta), "Quanta 0408:3000: its Touch Screen collection is no contact")
+
     // Report layouts against their recorded samples.
     for k in knownControllers {
         guard let raw = k.raw else { continue }
