@@ -142,19 +142,28 @@ func runSelfTest() -> Never {
         expect(twoFingers(reports: 6) { i in fingers(0, 0, i == 6 ? jump : 0, 0) }.0 == .undecided, "two-finger tap with a \(Int(jump)) pt lift-off jump")
     }
 
-    // Fields with Report Count > 1 read as their first copy; Report Count 1 as macOS gives it.
-    // ELAN 04f3:5512 (issue #4): X 0...2624 and Y 0...1856, two 16-bit copies, Report Size given as 32.
+    // A field sent more than once reads as its first copy. ELAN 04f3:5512 (issue #4): X 0...2624 and
+    // Y 0...1856, two 16-bit copies, Report Size given as 32. Values in range, the first element of a
+    // usage range (Report Count 2, one field) and Report Count 1 stay as macOS gives them.
     let le = { (v: UInt64, n: Int) in (0..<n).map { UInt8(truncatingIfNeeded: v >> (8 * UInt64($0))) } }
-    expect(firstCopy(86443303, bytes: le(86443303, 4), size: 32, count: 2, signed: false) == 1319, "ELAN X: 0x05270527 is 1319")
-    expect(firstCopy(55706450, bytes: le(55706450, 4), size: 32, count: 2, signed: false) == 850, "ELAN Y: 0x03520352 is 850")
-    expect(firstCopy(0, bytes: le(0x0A400A40, 4), size: 16, count: 2, signed: false) == 2624, "Report Size given per copy: X at its maximum")
-    expect(firstCopy(0, bytes: le(0x00020001, 4), size: 32, count: 2, signed: false) == 1, "copies that differ: the first is in the low bits")
-    expect(firstCopy(0, bytes: le(0xA40A40, 3), size: 12, count: 2, signed: false) == 2624, "two 12-bit copies in three bytes")
-    expect(firstCopy(-1, bytes: le(0xFFBFFB, 3), size: 24, count: 2, signed: true) == -5, "a negative copy keeps its sign")
-    expect(firstCopy(0, bytes: le(0x7FF7FF, 3), size: 24, count: 2, signed: true) == 2047, "the largest positive copy is not negative")
-    expect(firstCopy(1319, bytes: le(1319, 2), size: 16, count: 1, signed: false) == 1319, "Report Count 1: the value as macOS gives it")
-    expect(firstCopy(-3, bytes: le(0xFFFD, 2), size: 16, count: 1, signed: true) == -3, "Report Count 1, signed: unchanged")
-    expect(firstCopy(42, bytes: [], size: 32, count: 2, signed: false) == 42, "no bytes: the value as macOS gives it")
+    func first(_ v: Int, _ n: Int, size: Int, count: Int = 2, lo: Int = 0, hi: Int) -> Int {
+        firstCopy(v, bytes: le(UInt64(truncatingIfNeeded: v), n), size: size, count: count, lo: lo, hi: hi)
+    }
+    expect(first(86443303, 4, size: 32, hi: 2624) == 1319, "ELAN X: 0x05270527 is 1319")
+    expect(first(55706450, 4, size: 32, hi: 1856) == 850, "ELAN Y: 0x03520352 is 850")
+    expect(first(0x0A400A40, 4, size: 32, hi: 2624) == 2624, "ELAN X at its maximum")
+    expect(first(0x00020001, 4, size: 32, hi: 2624) == 1, "copies that differ: the first is in the low bits")
+    expect(first(0xA40A40, 3, size: 24, hi: 4095) == 2624, "two 12-bit copies in three bytes")
+    expect(first(0xFFBFFB, 3, size: 24, lo: -2048, hi: 2047) == -5, "a negative copy keeps its sign")
+    expect(first(0x7FF7FF, 3, size: 24, lo: -2048, hi: 2047) == 2047, "the largest positive copy is not negative")
+    expect(first(1319, 2, size: 16, hi: 2624) == 1319, "usage range X..Y: an X of 1319 is one field, not copies")
+    expect(first(4095, 2, size: 12, hi: 4095) == 4095, "usage range, 12 bits: 4095 stays 4095")
+    expect(first(4096, 2, size: 16, hi: 4095) == 4096, "usage range: a value just past the maximum is not split")
+    expect(first(0x0A400A40, 4, size: 32, hi: 0x7FFFFFFF) == 0x0A400A40, "a value in range never changes")
+    expect(first(5, 4, size: 32, lo: 10, hi: 0) == 5, "a range with minimum above maximum is left alone")
+    expect(first(1319, 2, size: 16, count: 1, hi: 1000) == 1319, "Report Count 1: the value as macOS gives it")
+    expect(first(42 << 16, 0, size: 32, hi: 2624) == 42 << 16, "no bytes: the value as macOS gives it")
+    expect(first(86443303, 4, size: Int(UInt32.max), count: 2, hi: 2624) == 86443303, "an absurd Report Size does not trap")
 
     // Report layouts against their recorded samples.
     for k in knownControllers {

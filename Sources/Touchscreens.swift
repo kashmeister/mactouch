@@ -336,18 +336,24 @@ func pruneDeadServices() {
 }
 
 /// The first copy of a field declared with Report Count > 1 under one usage. The ELAN 04f3:5512 sends
-/// X and Y twice each that way, and macOS hands over all copies as one value, which read as an integer
-/// is far out of range and puts every touch in a corner. Copies are packed from the lowest bit up.
-/// macOS gives such a field's Report Size as either one copy's bits or all of them, so the width of a
-/// copy is told from the value's length. Anything it cannot read is left as the integer macOS gave.
-func firstCopy(_ integer: Int, bytes: [UInt8], size: Int, count: Int, signed: Bool) -> Int {
-    guard count > 1, size > 0 else { return integer }
-    let bits = size * count <= bytes.count * 8 ? size : size / count
-    guard (1...63).contains(bits), bits <= bytes.count * 8 else { return integer }
+/// X and Y twice each that way; macOS hands over both copies as one value with the Report Size of all
+/// of them (32 bits for two 16-bit copies), which as an integer is far out of range and put every
+/// touch in a corner. Copies are packed from the lowest bit up.
+/// macOS also gives Report Count > 1 to the first element of a usage range (Usage Minimum X, Usage
+/// Maximum Y, Report Count 2), whose value is one ordinary field. The two look alike, so a value is
+/// unpacked only when it is outside the logical range, a copy is wide enough for that range, and the
+/// first copy is inside it. Anything else is left as the integer macOS gave.
+func firstCopy(_ integer: Int, bytes: [UInt8], size: Int, count: Int, lo: Int, hi: Int) -> Int {
+    guard count > 1, integer < lo || integer > hi else { return integer }
+    let bits = size / count, signed = lo < 0
+    guard (1...62).contains(bits), bits <= bytes.count * 8 / count else { return integer }
+    let span = 1 << (signed ? bits - 1 : bits)   // what one copy can hold
+    guard hi < span, lo >= (signed ? -span : 0) else { return integer }
     let mask: UInt64 = (1 << UInt64(bits)) - 1
     var raw = bytes.prefix((bits + 7) / 8).enumerated().reduce(UInt64(0)) { $0 | UInt64($1.element) << (8 * UInt64($1.offset)) } & mask
     if signed, raw >> UInt64(bits - 1) & 1 == 1 { raw |= ~mask }   // negative: extend the sign
-    return Int(truncatingIfNeeded: raw)
+    let first = Int(truncatingIfNeeded: raw)
+    return first < lo || first > hi ? integer : first
 }
 
 let valueCB: IOHIDValueCallback = { _, _, _, value in
@@ -355,17 +361,18 @@ let valueCB: IOHIDValueCallback = { _, _, _, value in
     guard let t = devices[ObjectIdentifier(IOHIDElementGetDevice(e))], t.kind != .notTouch else { return }
     let page = IOHIDElementGetUsagePage(e), usage = IOHIDElementGetUsage(e)
     let n = IOHIDValueGetIntegerValue(value), count = Int(IOHIDElementGetReportCount(e))
+    let lo = IOHIDElementGetLogicalMin(e), hi = IOHIDElementGetLogicalMax(e)
     let v = count > 1 ? firstCopy(n, bytes: [UInt8](UnsafeBufferPointer(start: IOHIDValueGetBytePtr(value), count: IOHIDValueGetLength(value))),
-                                  size: Int(IOHIDElementGetReportSize(e)), count: count, signed: IOHIDElementGetLogicalMin(e) < 0) : n
+                                  size: Int(IOHIDElementGetReportSize(e)), count: count, lo: lo, hi: hi) : n
     let parent = IOHIDElementGetParent(e)
     if logValues {
         let p = parent.map { "\(hex(IOHIDElementGetUsagePage($0)))/\(hex(IOHIDElementGetUsage($0)))#\(IOHIDElementGetCookie($0))" } ?? "-"
-        let packed = count > 1 ? " (first of \(count) copies in \(n), report size \(IOHIDElementGetReportSize(e)))" : ""
+        let packed = v != n ? " (first of \(count) copies in \(n), report size \(IOHIDElementGetReportSize(e)))" : ""
         log("\(t.name) rid=\(IOHIDElementGetReportID(e)) page=\(hex(page)) usage=\(hex(usage)) v=\(v)\(packed) parent=\(p)")
     }
     t.lastReport = now()
     guard t.driven else { return }
-    let axis = Axis(v: Double(v), lo: Double(IOHIDElementGetLogicalMin(e)), hi: Double(IOHIDElementGetLogicalMax(e)))
+    let axis = Axis(v: Double(v), lo: Double(lo), hi: Double(hi))
     let key: Int
     switch t.kind {
     case .multiTouch:   // one slot per contact collection: Finger, or another for some controllers (KnownDevices.swift)
