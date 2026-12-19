@@ -316,7 +316,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let kv = s.representedObject as? [Any], let key = kv[0] as? String else { return }
         let id = kv.count > 2 ? kv[2] as? String : nil
         if key == "mode", let id {   // a screen's mode lives only in its profile
+            let was = profileMode(id)
             setProfile(id, "mode", kv[1]); log("set mode = \(kv[1]) for \(profileName(id))")
+            if was == .ignore && profileMode(id) != .ignore { stoppedIgnoring(profile: id) }
             if activeDevice?.profile == id { endGesture() }
             refreshDisplays(); updateIcon(); return
         }

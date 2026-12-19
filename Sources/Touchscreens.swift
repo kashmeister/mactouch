@@ -145,7 +145,7 @@ func register(_ t: TouchDevice) {
     } else {
         t.profile = newProfile(for: t)
     }
-    if t.kind == .multiTouch && !checkOnly { enableMultiTouchMode(t) }
+    if t.kind == .multiTouch && t.mode != .ignore && !checkOnly { enableMultiTouchMode(t) }   // Not a Touchscreen: send it nothing
     refreshDisplays()
     log("attached \(t.label): \(t.role == .notTouch ? "not used" : t.role.label), profile \(t.profile ?? "-")"
         + (t.display.map { " on \(displayName($0))" } ?? ""))
@@ -183,6 +183,12 @@ func enableMultiTouchMode(_ t: TouchDevice) {
         let r = IOHIDDeviceSetValue(d, e, IOHIDValueCreateWithIntegerValue(nil, e, mach_absolute_time(), value))
         log("\(t.label): set feature \(hex(IOHIDElementGetUsage(e))) = \(value)" + (r == kIOReturnSuccess ? "" : " failed (\(hex(UInt32(bitPattern: r))))"))
     }
+}
+
+/// A screen set to Not a Touchscreen was left in whatever mode it came up in; set back to another
+/// mode while connected, it is switched to multi-touch then.
+func stoppedIgnoring(profile id: String) {
+    for t in allDevices() where t.profile == id && t.kind == .multiTouch { enableMultiTouchMode(t) }
 }
 
 /// Reading the feature is all some controllers wait for: the Hotlotus 0712:0010 (UPERFECT portable
