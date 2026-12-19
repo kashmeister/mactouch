@@ -133,6 +133,10 @@ func runSelfTest() -> Never {
     expect(twoFingers { i in fingers(3 * i, 0, 3 * max(i - 5, 0), 0) } == (.scroll, 6), "scroll along the line, one finger 15 pt ahead")
     expect(twoFingers { i in fingers(3 * i, 0, 3 * max(i - 6, 0), 0) }.0 == .zoom, "one finger 18 pt ahead along the line: pinch")
     expect(twoFingers(reports: 5) { i in fingers(0, -3 * i, 0, 3 * i) }.0 == .undecided, "a slight twist decides nothing")
+    // A zoom starts from the touch-down spread, its first step at most a doubling.
+    expect(zoomAnchor(touchDown: 100, now: 118) == 100, "the zoom counts the travel before it was recognised")
+    expect(zoomAnchor(touchDown: 100, now: 82) == 100, "pinching in too")
+    expect(zoomAnchor(touchDown: 2, now: 40) == 20, "a spread near 0 at touch-down: the first step only doubles")
     // A two-finger tap: still, then one finger's lift-off jump on its last report.
     for jump in [15.0, 22.0] {
         expect(twoFingers(reports: 6) { i in fingers(0, 0, i == 6 ? jump : 0, 0) }.0 == .undecided, "two-finger tap with a \(Int(jump)) pt lift-off jump")

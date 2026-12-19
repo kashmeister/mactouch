@@ -395,6 +395,12 @@ func confirmedTwoFingerKind(spread dd: Double, centre dc: Double, zoom: Bool) ->
     return kind == .zoom && !confirmed ? .undecided : kind
 }
 
+/// The spread a zoom starts from: the spread at touch-down, so the fingers' travel before the pinch
+/// was recognised counts, but its first step at most doubles the size. A ghost contact can land next
+/// to a finger, and a spread near 0 would make the first step huge (or a burst of ⌘+). Pinching in is
+/// bounded anyway: a step can never shrink by the whole size.
+func zoomAnchor(touchDown: Double, now d: Double) -> Double { max(touchDown, d / 2) }
+
 // MARK: gesture recognition, run once per HID report
 
 func commit() {
@@ -544,8 +550,7 @@ func commit() {
                     let dd = abs(d - pinchStart), dc = dist(c, twoStart), moved = { "spread \(Int(dd)) pt, centre \(Int(dc)) pt" }
                     switch confirmedTwoFingerKind(spread: dd, centre: dc, zoom: cfg.zoom != "off") {
                     case .zoom:
-                        // From the spread at touch-down, so the travel before the pinch was recognised counts.
-                        kind = .zoom; pinchLast = pinchStart; zoomKeyAcc = 0
+                        kind = .zoom; pinchLast = zoomAnchor(touchDown: pinchStart, now: d); zoomKeyAcc = 0
                         let app = windowAt(c)?.owner ?? ""
                         zoomHere = cfg.zoomKeyApps.contains(app) ? "keys" : cfg.zoom
                         if zoomHere == "gesture" { magnify(0, phase: 1, at: c) }
