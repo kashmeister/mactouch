@@ -42,6 +42,7 @@ final class TouchDevice {
     var seizeFailed = false
     var profile: String?
     var display: CGDirectDisplayID?   // its profile's display, while connected
+    var settingMode = false   // enableMultiTouchMode is waiting for the device
     var slots: [Int: Slot] = [:]
     var lastReport = 0.0, touching = false
 
@@ -145,7 +146,7 @@ func register(_ t: TouchDevice) {
     } else {
         t.profile = newProfile(for: t)
     }
-    if t.kind == .multiTouch && t.mode != .ignore && !checkOnly { enableMultiTouchMode(t) }   // Not a Touchscreen: send it nothing
+    enableMultiTouchMode(t)
     refreshDisplays()
     log("attached \(t.label): \(t.role == .notTouch ? "not used" : t.role.label), profile \(t.profile ?? "-")"
         + (t.display.map { " on \(displayName($0))" } ?? ""))
@@ -171,12 +172,26 @@ func newProfile(for t: TouchDevice) -> String {
 /// Windows switches a digitizer to multi-touch when it attaches: it reads Contact Count Maximum
 /// (0x0D/0x55), then sets Input Mode (0x0D/0x52) = 2, with Surface Switch and Button Switch
 /// (0x0D/0x57, 0x58) on. Some controllers stay in mouse emulation without that, so MacTouch does the
-/// same where those features exist. A device MacTouch takes from macOS is reconfigured on rawQueue
-/// as it attaches, so its HID service, if one appears first, is left alone.
+/// same where those features exist, in the same order: the writes follow the read's answer, failure
+/// or timeout. A device MacTouch takes from macOS is reconfigured on rawQueue as it attaches, so
+/// its HID service, if one appears first, is left alone. A screen set to Not a Touchscreen is sent
+/// nothing. One run at a time per screen.
 func enableMultiTouchMode(_ t: TouchDevice) {
-    guard let d = t.services.first, !rawInterfaces.contains(where: { $0.id == t.id && $0.takeDevice }) else { return }
+    guard t.kind == .multiTouch, t.mode != .ignore, !checkOnly, !t.settingMode, let d = t.services.first,
+          !rawInterfaces.contains(where: { $0.id == t.id && $0.takeDevice }) else { return }
+    t.settingMode = true
     let els = IOHIDDeviceCopyMatchingElements(d, nil, IOOptionBits(kIOHIDOptionsTypeNone)) as? [IOHIDElement] ?? []
-    readContactCountMaximum(t, d, els)
+    readContactCountMaximum(t, d, els) {
+        t.settingMode = false
+        guard t.services.contains(where: { CFEqual($0, d) }) else { log("\(t.label): detached before its input mode was set"); return }
+        setInputMode(t, d, els)
+    }
+}
+
+/// Input Mode = 2 (multi-touch), Surface Switch and Button Switch on. These stay synchronous, as
+/// they have always been: SET_REPORT is the request Windows makes of every digitizer, so
+/// controllers answer it promptly.
+func setInputMode(_ t: TouchDevice, _ d: IOHIDDevice, _ els: [IOHIDElement]) {
     for e in els where IOHIDElementGetType(e) == kIOHIDElementTypeFeature && IOHIDElementGetUsagePage(e) == 0x0D {
         let value: CFIndex
         switch IOHIDElementGetUsage(e) {
@@ -192,27 +207,88 @@ func enableMultiTouchMode(_ t: TouchDevice) {
 /// A screen set to Not a Touchscreen was left in whatever mode it came up in; set back to another
 /// mode while connected, it is switched to multi-touch then.
 func stoppedIgnoring(profile id: String) {
-    for t in allDevices() where t.profile == id && t.kind == .multiTouch { enableMultiTouchMode(t) }
+    for t in allDevices() where t.profile == id { enableMultiTouchMode(t) }
 }
 
 /// Reading the feature is all some controllers wait for: the Hotlotus 0712:0010 (UPERFECT portable
 /// displays) sends only mouse reports until the host asks how many contacts it has, as Windows and
 /// Linux do when a digitizer attaches. Each report that declares it (a pen beside the touch screen
-/// can add a second) is read once. A read sets nothing on the device; a controller that refuses it
-/// is logged and used as before.
-func readContactCountMaximum(_ t: TouchDevice, _ d: IOHIDDevice, _ els: [IOHIDElement]) {
+/// can add a second) is read once, one after the other, then `done` runs. A read sets nothing on
+/// the device; a controller that refuses it is logged and used as before.
+func readContactCountMaximum(_ t: TouchDevice, _ d: IOHIDDevice, _ els: [IOHIDElement], then done: @escaping () -> Void) {
     let features = els.filter { IOHIDElementGetType($0) == kIOHIDElementTypeFeature }
     let largest = (IOHIDDeviceGetProperty(d, kIOHIDMaxFeatureReportSizeKey as CFString) as? NSNumber)?.intValue ?? 0
-    let ids = Set(features.filter { IOHIDElementGetUsagePage($0) == 0x0D && IOHIDElementGetUsage($0) == 0x55 }.map(IOHIDElementGetReportID))
-    for id in ids.sorted() {
+    var ids = Set(features.filter { IOHIDElementGetUsagePage($0) == 0x0D && IOHIDElementGetUsage($0) == 0x55 }.map(IOHIDElementGetReportID)).sorted()
+    func next() {
+        guard !ids.isEmpty, t.services.contains(where: { CFEqual($0, d) }) else { done(); return }
+        let id = ids.removeFirst()
         let bits = features.filter { IOHIDElementGetReportID($0) == id }
             .reduce(0) { $0 + Int(IOHIDElementGetReportSize($1)) * Int(IOHIDElementGetReportCount($1)) }
-        var report = [UInt8](repeating: 0, count: featureReportLength(id: id, bits: bits, largest: largest)), n = report.count
-        let r = IOHIDDeviceGetReport(d, kIOHIDReportTypeFeature, CFIndex(id), &report, &n)
-        log("\(t.label): read feature report \(id) (contact count maximum)" + (r == kIOReturnSuccess
-            ? ": " + hexBytes(report.prefix(min(n, 16)))
-            : " failed (\(hex(UInt32(bitPattern: r)))); using the screen as before"))
+        let what = "\(t.label): read feature report \(id) (contact count maximum)"
+        FeatureRead.start(d, id: id, length: featureReportLength(id: id, bits: bits, largest: largest), what: what) { r, report in
+            log(what + (r == kIOReturnSuccess ? ": " + hexBytes(report.prefix(16))
+                : " failed (\(hex(UInt32(bitPattern: r)))\(r == kIOReturnTimeout ? ", no answer within \(Int(FeatureRead.timeout * 1000)) ms" : ""))"
+                  + "; if touch only moves the pointer, report this line in an issue"))
+            next()
+        }
     }
+    next()
+}
+
+/// One GET_REPORT of a feature report, without blocking the main thread: a controller that never
+/// answers would otherwise hold up MacTouch until the USB request gives up (seconds). The answer
+/// comes on the main run loop, where the HID manager schedules its devices before announcing them
+/// (startHID). The HID library copies the answer into the buffer just before the callback, so the
+/// buffer lives in this object, kept by the pending request (a retain the callback releases) and
+/// freed only after it. An answer that never comes leaks the object, a few bytes, rather than risk
+/// a copy into freed memory. The object also keeps the device: unplugged meanwhile, it stays
+/// scheduled until the kernel fails the request, rather than released with the request pending.
+final class FeatureRead {
+    /// 500 ms: USB gives a device that long to start answering a control request's data stage, and
+    /// a feature report this small is one packet. Controllers answer in milliseconds; this only
+    /// bounds how long a silent one delays the Input Mode write.
+    static let timeout: CFTimeInterval = 0.5
+    let device: IOHIDDevice, what: String, buffer: UnsafeMutablePointer<UInt8>, length: Int
+    let size = UnsafeMutablePointer<CFIndex>.allocate(capacity: 1)   // passed by pointer, so kept with the buffer
+    var done: ((IOReturn, [UInt8]) -> Void)?   // called once: by the answer or by the deadline
+
+    init(_ d: IOHIDDevice, length: Int, what: String, done: @escaping (IOReturn, [UInt8]) -> Void) {
+        device = d; self.length = length; self.what = what; self.done = done
+        buffer = .allocate(capacity: length); buffer.initialize(repeating: 0, count: length)
+        size.pointee = length
+    }
+    deinit { buffer.deallocate(); size.deallocate() }
+
+    static func start(_ d: IOHIDDevice, id: UInt32, length: Int, what: String, done: @escaping (IOReturn, [UInt8]) -> Void) {
+        let read = FeatureRead(d, length: length, what: what, done: done)
+        let context = Unmanaged.passRetained(read).toOpaque()
+        // The timeout is in milliseconds, whatever its type says: the HID library passes it on as
+        // an integer, so 0.5 would become 0 (no timeout).
+        let r = IOHIDDeviceGetReportWithCallback(d, kIOHIDReportTypeFeature, CFIndex(id), read.buffer, read.size,
+                                                 timeout * 1000, featureReadCB, context)
+        guard r == kIOReturnSuccess else {   // not sent, so no callback will come
+            Unmanaged<FeatureRead>.fromOpaque(context).release()
+            read.finish(r, [])
+            return
+        }
+        // Should the timeout not reach the device's driver, the writes still go out.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2 * timeout) { read.finish(kIOReturnTimeout, []) }
+    }
+
+    func finish(_ r: IOReturn, _ report: [UInt8]) {
+        guard let done else {
+            if r == kIOReturnSuccess { log(what + " answered late: " + hexBytes(report.prefix(16))) }
+            return
+        }
+        self.done = nil
+        done(r, report)
+    }
+}
+
+let featureReadCB: IOHIDReportCallback = { context, result, _, _, _, _, length in
+    guard let context else { return }
+    let read = Unmanaged<FeatureRead>.fromOpaque(context).takeRetainedValue()
+    read.finish(result, [UInt8](UnsafeBufferPointer(start: read.buffer, count: min(max(length, 0), read.length))))
 }
 
 /// How many bytes to ask for in a GET_REPORT of a feature report: the device's largest feature report,
