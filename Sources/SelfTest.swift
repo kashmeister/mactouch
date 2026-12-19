@@ -62,6 +62,41 @@ func runSelfTest() -> Never {
     let rest = [CGPoint(x: 10, y: 20), CGPoint(x: 11, y: 21), CGPoint(x: 12, y: 19), CGPoint(x: 25, y: 33)]
     expect(near(median(rest), CGPoint(x: 11.5, y: 20.5)), "a tap rests at its median, not at a stray report")
 
+    // Window buttons: a touch within reach of one is a single click, and the next touch does not
+    // continue it. The buttons of a window at 0,33, as Preview's.
+    let closeButton = CGRect(x: 18, y: 51, width: 16, height: 16)
+    let buttons = [closeButton, closeButton.offsetBy(dx: 23, dy: 0), closeButton.offsetBy(dx: 46, dy: 0)]
+    expect(nearWindowButton(CGPoint(x: 26, y: 59), buttons), "on the close button")
+    expect(nearWindowButton(CGPoint(x: 29, y: 72), buttons), "a miss 5 pt below the close button is aimed at it")
+    expect(nearWindowButton(CGPoint(x: 96, y: 45), buttons), "just past the zoom button")
+    expect(!nearWindowButton(CGPoint(x: 200, y: 59), buttons), "the middle of the title bar is not near the buttons")
+    expect(!nearWindowButton(CGPoint(x: 26, y: 120), buttons), "nor the content below them")
+    expect(!nearWindowButton(CGPoint(x: 26, y: 59), []), "a window without buttons has none to be near")
+    // A Studio log: taps on and around a Preview window's close button, each within 0.18 to 0.9 s and
+    // 15 pt of the one before, went x1, x2, x3, x3... Now each is a single click.
+    var count: Int64 = 1, lastNear = false
+    for p in [(29, 72), (32, 67), (34, 55), (25, 61), (37, 60), (21, 64)].map({ CGPoint(x: $0.0, y: $0.1) }) {
+        let nearNow = nearWindowButton(p, buttons)
+        count = pressClickCount(previous: count, nearButtons: nearNow, lastNearButtons: lastNear, continues: true)
+        lastNear = nearNow
+        expect(count == 1, "a retry at the close button \(Int(p.x)),\(Int(p.y)) is a single click, not x\(count)")
+    }
+    expect(pressClickCount(previous: 1, nearButtons: false, lastNearButtons: true, continues: true) == 1,
+           "a touch after a tap at the buttons is a click of its own, even off them")
+    expect(pressClickCount(previous: 1, nearButtons: true, lastNearButtons: false, continues: true) == 1,
+           "a retry onto the buttons after a miss further off is a click of its own")
+    var asked = false
+    _ = pressClickCount(previous: 1, nearButtons: true, lastNearButtons: false, continues: { asked = true; return true }())
+    expect(!asked, "near the buttons the last tap is not looked up (that costs Accessibility calls and logs)")
+    expect(pressClickCount(previous: 1, nearButtons: false, lastNearButtons: false, continues: true) == 2,
+           "elsewhere a double tap is a double click (on a title bar: zoom)")
+    expect(pressClickCount(previous: 3, nearButtons: false, lastNearButtons: false, continues: true) == 3, "a fourth tap stays a triple click")
+    expect(pressClickCount(previous: 2, nearButtons: false, lastNearButtons: false, continues: false) == 1, "a touch that does not continue the last tap")
+    // A finger rolling 15 pt in a title bar does not move the window; elsewhere 15 pt is a move.
+    expect(pressMoveTol(clicks: 1, titlebar: true) > 15, "a title bar press may wobble 15 pt")
+    expect(pressMoveTol(clicks: 1, titlebar: false) < 15, "elsewhere a 15 pt move drags or scrolls")
+    expect(pressMoveTol(clicks: 2, titlebar: false) == followTol, "a second tap may wobble as before")
+
     // Momentum: the release speed leaves out the lift-off jump, and a finger that stopped gets none.
     let flick = (0..<8).map { (t: 100 + Double($0) * 0.01, dx: 0.0, dy: 10.0) } + [(t: 100.08, dx: 0.0, dy: -30.0)]
     let v = releaseVelocity(flick, at: 100.09)

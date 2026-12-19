@@ -41,11 +41,27 @@ func continuesTap(_ p: CGPoint) -> Bool {
     log("touch near the last tap, on something else: a new click")
     return false
 }
+// Except at a window's close, minimise and zoom buttons. A miss there lands on the title bar, and a
+// retry within reach of it on the title bar or the button. As a double click on the title bar, it
+// zooms or minimises the window, which moves the buttons from under the finger; on the button, a
+// double or triple click seems not to count as a press (in one log a Preview window's close button
+// took x2 and x3 taps, and closed only on a slower single one). Near the buttons each touch is a
+// single click of its own, and the next touch does not continue it. Elsewhere on a title bar a
+// double tap still zooms.
+func pressClickCount(previous: Int64, nearButtons: Bool, lastNearButtons: Bool, continues: @autoclosure () -> Bool) -> Int64 {
+    if nearButtons || lastNearButtons { return 1 }
+    return continues() ? min(previous + 1, 3) : 1
+}
+// How far a touch moves before it drags or scrolls. A second tap may wobble more; so may a press in a
+// title bar, where a finger rolling on a missed window button would otherwise nudge the window, and
+// the button, away from it.
+func pressMoveTol(clicks: Int64, titlebar: Bool) -> Double { clicks > 1 || titlebar ? followTol : moveTol }
 var slots: [Int: Slot] = [:]   // keyed by contact collection cookie
 var mode = Mode.idle, dirty = false, pressSeq = 0, lastN = 0
 var lastPt = CGPoint.zero, twoStart = CGPoint.zero
 var lastTapTime = 0.0, lastTapPt = CGPoint.zero, clicks: Int64 = 1
 var pressClicks: Int64 = 1, dragClicks: Int64 = 1   // click count of this touch, and of the drag it made
+var pressInTitlebar = false, pressNearButtons = false, lastTapNearButtons = false
 var accX = 0.0, accY = 0.0
 // As a finger lifts, its last report often jumps 10 pt or more, which would turn a tap into a drag
 // (in a title bar, a small window move that slides the close button away). A move therefore counts
@@ -75,7 +91,7 @@ func tap(_ p: CGPoint) {
     lastTouchTap = now()
     autoKeyboardTapped()
     clicks = pressClicks
-    lastTapTime = now(); lastTapPt = p
+    lastTapTime = now(); lastTapPt = p; lastTapNearButtons = pressNearButtons
     post(.mouseMoved, p)
     post(.leftMouseDown, p, clickState: clicks)
     post(.leftMouseUp, p, clickState: clicks)
@@ -478,7 +494,12 @@ func commit() {
             inDragApp = cfg.dragApps.contains(app) || onTitlebar || edgeSnap != nil || onDesktop
             canHold = !inDragApp || onDesktop   // in title bars, drag apps and at edges a press is only ever a drag
             if inDragApp { log("down \(onDesktop ? "on the desktop" : "in " + app)\(edgeSnap != nil ? " window edge" : onTitlebar ? " title bar" : ""): drag mode") }
-            pressClicks = continuesTap(p) ? min(clicks + 1, 3) : 1
+            pressInTitlebar = onTitlebar && edgeSnap == nil
+            let nearTop = win.map { $0.layer == 0 && p.y - $0.frame.minY < buttonBand } ?? false
+            pressNearButtons = nearTop && AXIsProcessTrusted() && nearWindowButton(p, windowButtons(of: element(at: p)))
+            if pressNearButtons { log("down near \(app)'s window buttons: a single click") }
+            pressClicks = pressClickCount(previous: clicks, nearButtons: pressNearButtons, lastNearButtons: lastTapNearButtons,
+                                          continues: continuesTap(p))
             pressSeq += 1
             let seq = pressSeq
             mode = .pending(p, seq)
@@ -498,7 +519,7 @@ func commit() {
                 }
             }
         case .pending(let s, _):
-            let moved = dist(p, s) > (pressClicks > 1 ? followTol : moveTol)   // a second tap may wobble more
+            let moved = dist(p, s) > pressMoveTol(clicks: pressClicks, titlebar: pressInTitlebar)
             if !moved && restingPts.count < 30 { restingPts.append(p) }   // the first quarter second or so is plenty
             if confirmedMove(moved) {
                 if let snap = edgeSnap {   // resize: press on the edge, then keep the finger's offset

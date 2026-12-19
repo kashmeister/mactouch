@@ -145,6 +145,43 @@ func windowAt(_ p: CGPoint) -> (owner: String, frame: CGRect, layer: Int)? {
     }
     return nil
 }
+
+// MARK: window parts under a touch, by Accessibility (positions are global, top-down, as in Quartz)
+
+func axAttr(_ e: AXUIElement, _ a: String) -> CFTypeRef? {
+    var v: CFTypeRef?
+    return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v : nil
+}
+func axElement(_ v: CFTypeRef?) -> AXUIElement? {
+    guard let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+    return (v as! AXUIElement)
+}
+func axRole(_ e: AXUIElement) -> String? { axAttr(e, kAXRoleAttribute) as? String }
+func axFrame(_ e: AXUIElement) -> CGRect? {
+    var o = CGPoint.zero, s = CGSize.zero
+    guard let p = axAttr(e, kAXPositionAttribute), let z = axAttr(e, kAXSizeAttribute),
+          CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(z) == AXValueGetTypeID(),
+          AXValueGetValue(p as! AXValue, .cgPoint, &o), AXValueGetValue(z as! AXValue, .cgSize, &s) else { return nil }
+    return CGRect(origin: o, size: s)
+}
+/// The window an element belongs to; a window's own background hits the window itself.
+func axWindow(of e: AXUIElement) -> AXUIElement? {
+    axRole(e) == kAXWindowRole ? e : axElement(axAttr(e, kAXWindowAttribute))
+}
+
+// The close, minimise and zoom buttons are 16 pt targets 7 pt apart, and a finger misses them by
+// about their size. Within buttonReach of one, a touch is aimed at it. They sit in a window's top
+// 40 pt, even under a tall toolbar, so only touches within buttonBand of the top look for them.
+let buttonReach = 20.0, buttonBand = 60.0
+func windowButtons(of hit: AXUIElement?) -> [CGRect] {
+    guard let hit, let w = axWindow(of: hit) else { return [] }
+    return [kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute, kAXFullScreenButtonAttribute]
+        .compactMap { axElement(axAttr(w, $0)).flatMap(axFrame) }
+}
+func nearWindowButton(_ p: CGPoint, _ buttons: [CGRect]) -> Bool {
+    buttons.contains { $0.insetBy(dx: -buttonReach, dy: -buttonReach).contains(p) }
+}
+
 // A touch within cfg.edge points of a normal window's left, right or bottom edge, or just above its
 // top edge, should resize it. Touches scatter by about that much, so the press is moved onto the
 // edge (1 pt outside the frame, inside the resize zone). Returns that point, or nil.
