@@ -148,7 +148,6 @@ var takenDevices: [IOUSBHostDevice] = []
 /// that refuses (none known) is unconfigured and configured again. The CX156A refuses a configuration
 /// right after being unconfigured, so that order is the fallback; the CX158 takes either. Returns the
 /// refusal so it can be logged.
-@discardableResult
 func configureWithoutDrivers(_ d: IOUSBHostDevice) throws -> Error? {
     let value = Int(d.configurationDescriptor?.pointee.bConfigurationValue ?? 1)
     do { try d.__configure(withValue: value, matchInterfaces: false); return nil }
