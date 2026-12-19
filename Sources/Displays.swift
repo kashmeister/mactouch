@@ -166,17 +166,12 @@ func axElement(_ v: CFTypeRef?) -> AXUIElement? {
     guard let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
     return (v as! AXUIElement)
 }
-func axRole(_ e: AXUIElement) -> String? { axAttr(e, kAXRoleAttribute) as? String }
 func axFrame(_ e: AXUIElement) -> CGRect? {
     var o = CGPoint.zero, s = CGSize.zero
     guard let p = axAttr(e, kAXPositionAttribute), let z = axAttr(e, kAXSizeAttribute),
           CFGetTypeID(p) == AXValueGetTypeID(), CFGetTypeID(z) == AXValueGetTypeID(),
           AXValueGetValue(p as! AXValue, .cgPoint, &o), AXValueGetValue(z as! AXValue, .cgSize, &s) else { return nil }
     return CGRect(origin: o, size: s)
-}
-/// The window an element belongs to; a window's own background hits the window itself.
-func axWindow(of e: AXUIElement) -> AXUIElement? {
-    axRole(e) == kAXWindowRole ? e : axElement(axAttr(e, kAXWindowAttribute))
 }
 
 // The close, minimise and zoom buttons are 16 pt targets 7 pt apart, and a finger misses them by
@@ -186,7 +181,9 @@ let buttonReach = 20.0, buttonBand = 60.0
 // A full-screen window hides its buttons until the pointer reaches the top edge, yet still reports
 // where they would be: the top left of its content keeps its double taps.
 func windowButtons(of hit: AXUIElement?) -> (frames: [CGRect], fullScreen: Bool) {
-    guard let hit, let w = axWindow(of: hit) else { return ([], false) }
+    // The window the element belongs to; a window's own background hits the window itself.
+    guard let hit, let w = axString(hit, kAXRoleAttribute) == kAXWindowRole ? hit : axElement(axAttr(hit, kAXWindowAttribute))
+    else { return ([], false) }
     if axAttr(w, "AXFullScreen") as? Bool == true { return ([], true) }
     return ([kAXCloseButtonAttribute, kAXMinimizeButtonAttribute, kAXZoomButtonAttribute, kAXFullScreenButtonAttribute]
         .compactMap { axElement(axAttr(w, $0)).flatMap(axFrame) }, false)

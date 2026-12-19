@@ -23,20 +23,13 @@ func scheduleRestore(_ delays: [Double], _ why: String) {
 
 func keyboardPanels() -> [(window: AXUIElement, origin: CGPoint, size: CGSize)] {
     guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: keyboardBundleID).first else { return [] }
-    var v: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute as CFString, &v) == .success,
-          let windows = v as? [AXUIElement] else { return [] }
+    guard let windows = axAttr(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement] else { return [] }
     let disp = CGDisplayBounds(targetDisplay())
     return windows.compactMap { w in
-        var pv: CFTypeRef?, sv: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &pv) == .success,
-              AXUIElementCopyAttributeValue(w, kAXSizeAttribute as CFString, &sv) == .success else { return nil }
-        var p = CGPoint.zero, sz = CGSize.zero
-        AXValueGetValue(pv as! AXValue, .cgPoint, &p)
-        AXValueGetValue(sv as! AXValue, .cgSize, &sz)
+        guard let f = axFrame(w) else { return nil }
         // Skip the transparent overlay layers: they span a whole display, possibly the stand-in one.
-        if sz.width < 20 || sz.height < 20 || sz.width >= disp.width || sz.height >= disp.height { return nil }
-        return (w, p, sz)
+        if f.width < 20 || f.height < 20 || f.width >= disp.width || f.height >= disp.height { return nil }
+        return (w, f.origin, f.size)
     }
 }
 // Panels are told apart by size: the minimized panel and the full keyboard each keep their own spot.
@@ -78,16 +71,10 @@ func restoreKeyboard(_ why: String) {
 let editableRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
 var wasEditable = false, autoExpanded = false, leftFieldAt = 0.0
 
-func axString(_ e: AXUIElement, _ a: String) -> String {
-    var v: CFTypeRef?
-    return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v as? String ?? "" : ""
-}
+func axString(_ e: AXUIElement, _ a: String) -> String { axAttr(e, a) as? String ?? "" }
 
 func focusIsEditable() -> Bool? {   // nil: focus is on the keyboard itself, so nothing changed
-    var v: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &v) == .success
-    else { return false }
-    let e = v as! AXUIElement
+    guard let e = axElement(axAttr(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)) else { return false }
     var pid: pid_t = 0
     AXUIElementGetPid(e, &pid)
     if NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == keyboardBundleID { return nil }
@@ -98,19 +85,13 @@ func focusIsEditable() -> Bool? {   // nil: focus is on the keyboard itself, so 
 func keyboardButton(_ title: String) -> CGRect? {
     func find(_ e: AXUIElement, _ depth: Int) -> AXUIElement? {
         if axString(e, kAXRoleAttribute) == "AXButton" && axString(e, kAXTitleAttribute) == title { return e }
-        var v: CFTypeRef?
-        guard depth < 3, AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &v) == .success,
-              let kids = v as? [AXUIElement] else { return nil }
+        guard depth < 3, let kids = axAttr(e, kAXChildrenAttribute) as? [AXUIElement] else { return nil }
         for k in kids { if let f = find(k, depth + 1) { return f } }
         return nil
     }
     for p in keyboardPanels() {
         guard let b = find(p.window, 0) else { continue }
-        var pv: CFTypeRef?, sv: CFTypeRef?
-        var o = CGPoint.zero, sz = CGSize.zero
-        if AXUIElementCopyAttributeValue(b, kAXPositionAttribute as CFString, &pv) == .success { AXValueGetValue(pv as! AXValue, .cgPoint, &o) }
-        if AXUIElementCopyAttributeValue(b, kAXSizeAttribute as CFString, &sv) == .success { AXValueGetValue(sv as! AXValue, .cgSize, &sz) }
-        return CGRect(origin: o, size: sz)
+        return axFrame(b) ?? .zero
     }
     return nil
 }
