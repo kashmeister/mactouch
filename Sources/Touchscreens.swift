@@ -165,12 +165,14 @@ func newProfile(for t: TouchDevice) -> String {
     return key
 }
 
-/// Windows switches a digitizer to multi-touch when it attaches: Input Mode (0x0D/0x52) = 2, with
-/// Surface Switch and Button Switch (0x0D/0x57, 0x58) on. Some controllers stay in mouse emulation
-/// without that, so MacTouch does the same where those features exist.
+/// Windows switches a digitizer to multi-touch when it attaches: it reads Contact Count Maximum
+/// (0x0D/0x55), then sets Input Mode (0x0D/0x52) = 2, with Surface Switch and Button Switch
+/// (0x0D/0x57, 0x58) on. Some controllers stay in mouse emulation without that, so MacTouch does the
+/// same where those features exist.
 func enableMultiTouchMode(_ t: TouchDevice) {
     guard let d = t.services.first else { return }
     let els = IOHIDDeviceCopyMatchingElements(d, nil, IOOptionBits(kIOHIDOptionsTypeNone)) as? [IOHIDElement] ?? []
+    readContactCountMaximum(t, d, els)
     for e in els where IOHIDElementGetType(e) == kIOHIDElementTypeFeature && IOHIDElementGetUsagePage(e) == 0x0D {
         let value: CFIndex
         switch IOHIDElementGetUsage(e) {
@@ -181,6 +183,23 @@ func enableMultiTouchMode(_ t: TouchDevice) {
         let r = IOHIDDeviceSetValue(d, e, IOHIDValueCreateWithIntegerValue(nil, e, mach_absolute_time(), value))
         log("\(t.label): set feature \(hex(IOHIDElementGetUsage(e))) = \(value)" + (r == kIOReturnSuccess ? "" : " failed (\(hex(UInt32(bitPattern: r))))"))
     }
+}
+
+/// Reading the feature is all some controllers wait for: the Hotlotus 0712:0010 (UPERFECT portable
+/// displays) sends only mouse reports until the host asks how many contacts it has, as Windows and
+/// Linux do when a digitizer attaches. A read sets nothing on the device; a controller that refuses
+/// it is logged and used as before.
+func readContactCountMaximum(_ t: TouchDevice, _ d: IOHIDDevice, _ els: [IOHIDElement]) {
+    guard let e = els.first(where: {
+        IOHIDElementGetType($0) == kIOHIDElementTypeFeature && IOHIDElementGetUsagePage($0) == 0x0D && IOHIDElementGetUsage($0) == 0x55
+    }) else { return }
+    let id = IOHIDElementGetReportID(e)
+    let size = (IOHIDDeviceGetProperty(d, kIOHIDMaxFeatureReportSizeKey as CFString) as? NSNumber)?.intValue ?? 0
+    var report = [UInt8](repeating: 0, count: max(size, 64)), n = report.count
+    let r = IOHIDDeviceGetReport(d, kIOHIDReportTypeFeature, CFIndex(id), &report, &n)
+    log("\(t.label): read feature report \(id) (contact count maximum)" + (r == kIOReturnSuccess
+        ? ": " + report.prefix(min(n, 16)).map { String(format: "%02x", $0) }.joined(separator: " ")
+        : " failed (\(hex(UInt32(bitPattern: r))))"))
 }
 
 /// Matches each device to its profile's display (if connected) and takes or releases single-touch

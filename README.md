@@ -30,6 +30,11 @@ The Iiyama ProLite T2250MTS (Quanta controller, USB `0408:3000`) is a digitizer 
 that reports its second contact outside the usual Finger collection. MacTouch reads it there, and
 pinch to zoom has been reported working.
 
+The Hotlotus controller, USB `0712:0010`, in the UPERFECT 15.6" portable touch display (PDS-565), is
+a digitizer that emulates a mouse until the host reads its Contact Count Maximum; MacTouch does that
+when it connects. A user reports MacTouch working with it once that read is done by hand; MacTouch
+doing it itself is not yet tested on this screen.
+
 To check a monitor, run `MacTouch --check` (see [Usage](#usage)): it lists the displays, the touch
 screens it found and what it does with each. `hidutil list` shows USB IDs and usage pages (13 is a
 digitizer). Most screens of the first two kinds work without any setup. A controller of the third
@@ -52,8 +57,9 @@ the display's rotation and applying the screen's calibration, and posts mouse, s
 events with CGEvent:
 
 - **Digitizers** are opened with IOHIDManager, without seizing them; MacTouch reads the finger slots
-  of each report: tip switch, X and Y. If a digitizer has an Input Mode feature, MacTouch sets it to
-  multi-touch, as Windows does.
+  of each report: tip switch, X and Y. As Windows does when a digitizer attaches, MacTouch reads its
+  Contact Count Maximum feature and sets its Input Mode feature to multi-touch, where it has them;
+  some controllers send only mouse reports until then.
 - **Single-touch screens** would otherwise move the pointer themselves, on whichever display the
   cursor is on. While MacTouch drives one (paired, display connected, not paused) it takes the device
   from macOS for itself (an exclusive HID open), reads it the same way, and posts its own events on
