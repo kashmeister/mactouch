@@ -56,6 +56,12 @@ func pressClickCount(previous: Int64, nearButtons: Bool, lastNearButtons: Bool, 
 // title bar, where a finger rolling on a missed window button would otherwise nudge the window, and
 // the button, away from it.
 func pressMoveTol(clicks: Int64, titlebar: Bool) -> Double { clicks > 1 || titlebar ? followTol : moveTol }
+// A touch that continues a tap and then moves selects by word or line: a double- or triple-click drag.
+// A title bar has nothing to select, and there a double-click drag does not move the window. Panels
+// drop a resting finger for a moment (the CX158 for 50 to 90 ms, as it starts to slide), which splits
+// one press-and-drag into a tap and a touch that continues it; in a title bar that touch moves the
+// window with a single-click drag.
+func selectsByDrag(clicks: Int64, titlebar: Bool) -> Bool { clicks > 1 && !titlebar }
 var slots: [Int: Slot] = [:]   // keyed by contact collection cookie (isContactCollection, Touchscreens.swift)
 var mode = Mode.idle, dirty = false, pressSeq = 0, lastN = 0
 var lastPt = CGPoint.zero, twoStart = CGPoint.zero
@@ -793,12 +799,15 @@ func commit() {
                 if let snap = edgeSnap {   // resize: press on the edge, then keep the finger's offset
                     dragOffset = CGPoint(x: snap.x - s.x, y: snap.y - s.y)
                     startDrag(snap, shifted(p))   // which moves the pointer onto the edge first
-                } else if pressClicks > 1 {   // tap, then touch and move: select by word (or line)
+                } else if selectsByDrag(clicks: pressClicks, titlebar: pressInTitlebar) {   // tap, then touch and move
                     startDrag(lastTapPt, p, clicks: pressClicks)
                 } else if cfg.oneFingerScroll && !inDragApp {
                     mode = .scroll1; accX = 0; accY = 0; scrollSamples = []
                     beginScroll(); fingerScroll(p.x - s.x, p.y - s.y); log("scroll start (1 finger)")
-                } else { startDrag(s, p) }
+                } else {
+                    if pressClicks > 1 { log("moving soon after a tap, in a title bar: a window drag, not a double-click drag") }
+                    startDrag(s, p)
+                }
             }
         case .held(let s):
             if confirmedMove(dist(p, s) > moveTol) { startDrag(s, p) }

@@ -145,6 +145,24 @@ func runSelfTest() -> Never {
     expect(pressMoveTol(clicks: 1, titlebar: true) > 15, "a title bar press may wobble 15 pt")
     expect(pressMoveTol(clicks: 1, titlebar: false) < 15, "elsewhere a 15 pt move drags or scrolls")
     expect(pressMoveTol(clicks: 2, titlebar: false) == followTol, "a second tap may wobble as before")
+    // A press split by a dropped contact (CX158 log: tap x1, then 50 to 90 ms later a touch at the same
+    // spot that moves): in a title bar it drags the window with a single click; elsewhere a tap, then
+    // touch and move, still selects by word or line.
+    expect(!selectsByDrag(clicks: 2, titlebar: true), "after a tap, moving in a title bar drags the window")
+    expect(!selectsByDrag(clicks: 3, titlebar: true), "after a double tap, too")
+    expect(selectsByDrag(clicks: 2, titlebar: false), "elsewhere a tap, then touch and move, selects by word")
+    expect(!selectsByDrag(clicks: 1, titlebar: false), "a first touch that moves does not select")
+    // The pointer is not a window to land on: MacTouch moves it to the finger before it looks.
+    let cx158 = CGRect(x: -1440, y: 0, width: 1440, height: 900)
+    expect(passesThrough(layer: 2147483630, alpha: 1, frame: CGRect(x: -560, y: 236, width: 23, height: 22), display: cx158),
+           "the Cursor window under the finger is passed through")
+    expect(!passesThrough(layer: 0, alpha: 1, frame: CGRect(x: -900, y: 220, width: 700, height: 500), display: cx158),
+           "a normal window is not")
+    expect(!passesThrough(layer: 101, alpha: 1, frame: CGRect(x: -1440, y: 30, width: 280, height: 300), display: cx158),
+           "nor a menu")
+    expect(passesThrough(layer: 20, alpha: 1, frame: cx158, display: cx158), "a layer over the whole display is passed through")
+    expect(passesThrough(layer: 0, alpha: 0, frame: CGRect(x: -900, y: 220, width: 70, height: 50), display: cx158),
+           "an invisible window is passed through")
 
     // Momentum: the release speed leaves out the lift-off jump, and a finger that stopped gets none.
     let flick = (0..<8).map { (t: 100 + Double($0) * 0.01, dx: 0.0, dy: 10.0) } + [(t: 100.08, dx: 0.0, dy: -30.0)]
