@@ -121,7 +121,11 @@ momentum carries on there after the pointer has gone back. Moving the mouse duri
 pointer where it is, and on a Mac used by touch alone (no mouse or trackpad has moved the pointer
 since MacTouch started) it stays at the last touch. Hover effects end when the pointer leaves: a
 menu on a web page that opens on hover closes again. Turn it off under **Return Pointer After
-Touch** in the menu.
+Touch** in the menu. A drag that begins as the pointer arrives from another display presses the
+button only 150 ms after the pointer got there, as a mouse would: window drags pressed sooner often
+left the window where it was. The window then catches up with the finger. A finger lifted before
+then taps if it moved little (a quick double-tap drag double-clicks) and clicks nothing if it moved
+farther; the log says which.
 
 A tap clicks on lift, where the finger rested (the median of its positions), so a hold can still
 become a right click. As a finger lifts, many panels report one last position 10 pt or more away;
@@ -132,7 +136,11 @@ tap continues it: lifted, it is a double or triple click; moved, it selects by w
 by line, so text can be selected without turning one-finger scroll off. It may wobble 20 pt before
 it counts as moving, and it never turns into a hold. More than 15 pt from the tap, it continues it
 only if it lands on the same thing (by Accessibility): a quick second try after a near miss, on the
-button next to it, is a click of its own, not a double click.
+button next to it, is a click of its own, not a double click. Within 20 pt of a window's close,
+minimise and zoom buttons every touch is a single click, and the next one does not continue it: a
+retry after a miss would otherwise double-click the title bar, which zooms the window and moves its
+buttons out from under the finger. Elsewhere on a title bar, and in full-screen windows, a double
+tap still zooms or double-clicks.
 
 Scrolls carry a trackpad's phases (began, changed, ended, then momentum), so apps treat them as
 trackpad scrolls: lists stretch at their ends and spring back, and a scroll and its momentum stay
@@ -159,7 +167,9 @@ With one-finger scroll, some places need an immediate drag instead of a scroll. 
 the window under the finger at touch-down:
 
 - the desktop drags at once, so icons can be selected and moved;
-- the top 44 pt of a normal window (title bar or toolbar) drags at once, so windows move;
+- the top 44 pt of a normal window (title bar or toolbar) drags at once, so windows move. A press
+  there must move 20 pt before it drags (10 pt elsewhere), so a finger rolling on a missed window
+  button does not nudge the window;
 - within 12 pt of a window's side or bottom edge, or just above its top edge, the drag resizes the
   window. Touches scatter by about that much, so MacTouch moves the press onto the edge and keeps
   the finger's offset while you drag;

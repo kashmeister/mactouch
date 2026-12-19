@@ -41,11 +41,27 @@ func continuesTap(_ p: CGPoint) -> Bool {
     log("touch near the last tap, on something else: a new click")
     return false
 }
+// Except at a window's close, minimise and zoom buttons. A miss there lands on the title bar, and a
+// retry within reach of it on the title bar or the button. As a double click on the title bar, it
+// zooms or minimises the window, which moves the buttons from under the finger; on the button, a
+// double or triple click seems not to count as a press (in one log a Preview window's close button
+// took x2 and x3 taps, and closed only on a slower single one). Near the buttons each touch is a
+// single click of its own, and the next touch does not continue it. Elsewhere on a title bar a
+// double tap still zooms.
+func pressClickCount(previous: Int64, nearButtons: Bool, lastNearButtons: Bool, continues: @autoclosure () -> Bool) -> Int64 {
+    if nearButtons || lastNearButtons { return 1 }
+    return continues() ? min(previous + 1, 3) : 1
+}
+// How far a touch moves before it drags or scrolls. A second tap may wobble more; so may a press in a
+// title bar, where a finger rolling on a missed window button would otherwise nudge the window, and
+// the button, away from it.
+func pressMoveTol(clicks: Int64, titlebar: Bool) -> Double { clicks > 1 || titlebar ? followTol : moveTol }
 var slots: [Int: Slot] = [:]   // keyed by contact collection cookie (isContactCollection, Touchscreens.swift)
 var mode = Mode.idle, dirty = false, pressSeq = 0, lastN = 0
 var lastPt = CGPoint.zero, twoStart = CGPoint.zero
 var lastTapTime = 0.0, lastTapPt = CGPoint.zero, clicks: Int64 = 1
 var pressClicks: Int64 = 1, dragClicks: Int64 = 1   // click count of this touch, and of the drag it made
+var pressInTitlebar = false, pressNearButtons = false, lastTapNearButtons = false
 var accX = 0.0, accY = 0.0
 // As a finger lifts, its last report often jumps 10 pt or more, which would turn a tap into a drag
 // (in a title bar, a small window move that slides the close button away). A move therefore counts
@@ -64,7 +80,9 @@ let src = CGEventSource(stateID: .hidSystemState)
 
 // MARK: event output
 
+var eventSink: ((CGEventType, CGPoint) -> Void)?   // the self-test records mouse events here instead of posting them
 func post(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left, clickState: Int64 = 1) {
+    if let eventSink { eventSink(type, p); return }
     guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: button) else { return }
     if type != .mouseMoved { e.setIntegerValueField(.mouseEventClickState, value: clickState) }
     e.post(tap: .cghidEventTap)
@@ -74,12 +92,18 @@ var lastTouchTap = 0.0
 func tap(_ p: CGPoint) {
     lastTouchTap = now()
     autoKeyboardTapped()
-    clicks = pressClicks
-    lastTapTime = now(); lastTapPt = p
+    recordTap(at: p)
     post(.mouseMoved, p)
     post(.leftMouseDown, p, clickState: clicks)
     post(.leftMouseUp, p, clickState: clicks)
     log("tap x\(clicks) at \(Int(p.x)),\(Int(p.y))")
+}
+
+/// What the next touch-down compares itself with: this tap's place, time, click count, and whether it
+/// was at the window buttons.
+func recordTap(at p: CGPoint) {
+    clicks = pressClicks
+    lastTapTime = now(); lastTapPt = p; lastTapNearButtons = pressNearButtons
 }
 
 func rightClick(_ p: CGPoint, _ why: String) {
@@ -89,10 +113,18 @@ func rightClick(_ p: CGPoint, _ why: String) {
     log("right click (\(why)) at \(Int(p.x)),\(Int(p.y))")
 }
 
+/// Starts a drag, unless the pointer has only just come from another display (see pointerSettled):
+/// then the touch stays pending, and the drag presses at the settle deadline, or on the first report
+/// after it if that comes sooner. It still starts where the finger landed, so the window catches up.
 func startDrag(_ from: CGPoint, _ to: CGPoint, clicks n: Int64 = 1) {
+    let since = pointerArrivedAt.map { now() - $0 }
+    guard pointerSettled(since: since) else { awaitSettle(from, clicks: n, after: pointerSettle - (since ?? 0)); return }
+    settleWait = nil
     dragClicks = n; lastTapTime = 0   // a tap after this drag starts afresh
+    post(.mouseMoved, from)   // the press point, again, now that the display has taken the pointer
     post(.leftMouseDown, from, clickState: n); post(.leftMouseDragged, to, clickState: n)
-    mode = .dragging; log("drag start\(n > 1 ? " (\(n == 2 ? "double" : "triple")-tap drag: select)" : "") at \(Int(from.x)),\(Int(from.y))")
+    let jumped = since.map { ", \(Int($0 * 1000)) ms after the pointer came from another display" } ?? ""
+    mode = .dragging; log("drag start\(n > 1 ? " (\(n == 2 ? "double" : "triple")-tap drag: select)" : "") at \(Int(from.x)),\(Int(from.y))\(jumped)")
 }
 
 // What a one-finger hold does once the long-press time has passed: press the left button (Hold Left
@@ -139,13 +171,53 @@ func endGesture() {   // release anything held, e.g. when pausing or the control
 var pointerHome: CGPoint?, handMovedPointer = false, returnSeq = 0
 let returnDelay = 0.05
 
+// A touch on a display the pointer is not on moves it there in one jump, and with the pointer returned
+// after every touch, that is every touch. On a CX158 left of a MacBook, a window drag that pressed
+// the button right after the jump often did not move the window, while with the pointer left on the
+// touchscreen beforehand drags were reliable. A mouse never presses that soon after reaching another
+// display: the display takes the pointer (its menu bar and Space become active) first. So a drag's
+// press waits until pointerSettle after the jump; the drag then starts where the finger landed and the
+// window catches up. Taps are not held back: clicks after the jump worked.
+var pointerArrivedAt: Double?   // time of this touch's jump from another display, nil if none
+let pointerSettle = 0.15
+func pointerSettled(since: Double?) -> Bool { since.map { $0 >= pointerSettle } ?? true }
+
+// A drag waiting for the pointer to settle. The controller may stop reporting while the finger rests,
+// so a timer presses at the deadline rather than the next report.
+var settleWait: (from: CGPoint, clicks: Int64, seq: Int)?
+func awaitSettle(_ from: CGPoint, clicks n: Int64, after delay: Double) {
+    guard settleWait == nil else { return }   // already waiting: one timer per touch
+    let seq = pressSeq
+    settleWait = (from, n, seq)
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+        guard let w = settleWait, w.seq == seq, pressSeq == seq, lastN == 1 else { return }
+        settleWait = nil   // so that startDrag, should the timer be a hair early, waits again
+        switch mode {
+        case .pending, .held: startDrag(w.from, shifted(lastPt), clicks: w.clicks)
+        default: break
+        }
+    }
+}
+
+/// A finger that lifts while its drag waits for the pointer: a short move is still a tap (a double-tap
+/// drag a double click), a longer one clicks nowhere, as a quick flick does.
+func liftBeforeSettle(travel: Double, clicks n: Int64) -> (tap: Bool, what: String) {
+    let drag = n > 1 ? "\(n == 2 ? "double" : "triple")-tap drag" : "drag"
+    return travel > 3 * moveTol ? (false, "\(drag) of \(Int(travel)) pt not made")
+                                : (true, "\(drag) of \(Int(travel)) pt made a tap x\(n)")
+}
+
+/// A long press counts only for a touch still at rest: not one whose drag is waiting to press.
+func holdMayFire(canHold: Bool, clicks: Int64, dragWaiting: Bool) -> Bool { canHold && clicks == 1 && !dragWaiting }
+
 func touchTakesPointer() {   // touch-down
     returnSeq += 1   // a touch before the last one's return keeps its home
+    let at = CGEvent(source: nil)?.location
+    let fromAfar = at.map { !CGDisplayBounds(targetDisplay()).contains($0) } ?? false
+    pointerArrivedAt = fromAfar ? now() : nil; settleWait = nil
     guard cfg.returnPointer, handMovedPointer else { pointerHome = nil; return }
     // A pointer already on the touched display was put there to be used with it: it stays with the touch.
-    if pointerHome == nil, let at = CGEvent(source: nil)?.location, !CGDisplayBounds(targetDisplay()).contains(at) {
-        pointerHome = at
-    }
+    if pointerHome == nil, fromAfar { pointerHome = at }
 }
 
 func returnPointer(after delay: Double = returnDelay) {
@@ -648,6 +720,11 @@ func commit() {
     switch n {
     case 0:
         switch mode {
+        case .pending(let s, _) where settleWait != nil:
+            let lift = liftBeforeSettle(travel: dist(lastPt, s), clicks: pressClicks)
+            log("lifted before the pointer settled on the touched display: \(lift.what)")
+            if lift.tap { tap(median(restingPts)) }
+            settleWait = nil
         case .pending(let s, _):
             // An unconfirmed move far beyond the lift-off jump is a quick flick: better no click than one
             // where it started.
@@ -683,12 +760,19 @@ func commit() {
             inDragApp = cfg.dragApps.contains(app) || onTitlebar || edgeSnap != nil || onDesktop
             canHold = !inDragApp || onDesktop   // in title bars, drag apps and at edges a press is only ever a drag
             if inDragApp { log("down \(onDesktop ? "on the desktop" : "in " + app)\(edgeSnap != nil ? " window edge" : onTitlebar ? " title bar" : ""): drag mode") }
-            pressClicks = continuesTap(p) ? min(clicks + 1, 3) : 1
+            pressInTitlebar = onTitlebar && edgeSnap == nil
+            let nearTop = win.map { $0.layer == 0 && p.y - $0.frame.minY < buttonBand } ?? false
+            let buttons = nearTop && AXIsProcessTrusted() ? windowButtons(of: element(at: p)) : nil
+            pressNearButtons = buttons.map { nearWindowButton(p, $0.frames, fullScreen: $0.fullScreen) } ?? false
+            if pressNearButtons { log("down near \(app)'s window buttons: a single click") }
+            pressClicks = pressClickCount(previous: clicks, nearButtons: pressNearButtons, lastNearButtons: lastTapNearButtons,
+                                          continues: continuesTap(p))
             pressSeq += 1
             let seq = pressSeq
             mode = .pending(p, seq)
             DispatchQueue.main.asyncAfter(deadline: .now() + cfg.hold) {   // a second or third tap never holds
-                guard case .pending(let s, let q) = mode, q == seq, canHold, pressClicks == 1 else { return }
+                guard case .pending(let s, let q) = mode, q == seq,
+                      holdMayFire(canHold: canHold, clicks: pressClicks, dragWaiting: settleWait != nil) else { return }
                 switch holdAction(leftButton: cfg.holdLeftButton, ring: cfg.oneFingerScroll || inDragApp) {
                 case .leftButton: holdLeftButton(s)   // no ring: there is no right click to wait for
                 case .ring:
@@ -703,12 +787,12 @@ func commit() {
                 }
             }
         case .pending(let s, _):
-            let moved = dist(p, s) > (pressClicks > 1 ? followTol : moveTol)   // a second tap may wobble more
+            let moved = dist(p, s) > pressMoveTol(clicks: pressClicks, titlebar: pressInTitlebar)
             if !moved && restingPts.count < 30 { restingPts.append(p) }   // the first quarter second or so is plenty
             if confirmedMove(moved) {
                 if let snap = edgeSnap {   // resize: press on the edge, then keep the finger's offset
                     dragOffset = CGPoint(x: snap.x - s.x, y: snap.y - s.y)
-                    post(.mouseMoved, snap); startDrag(snap, shifted(p))
+                    startDrag(snap, shifted(p))   // which moves the pointer onto the edge first
                 } else if pressClicks > 1 {   // tap, then touch and move: select by word (or line)
                     startDrag(lastTapPt, p, clicks: pressClicks)
                 } else if cfg.oneFingerScroll && !inDragApp {
