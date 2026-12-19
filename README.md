@@ -26,6 +26,10 @@ MacTouch handles three kinds of touch controller and tells them apart when they 
 The CX158 is the model name the panel reports; it is sold under several brands, for example the
 UPERFECT 14" OLED 3K portable monitor. Its controller comes up in either mode.
 
+The Iiyama ProLite T2250MTS (Quanta controller, USB `0408:3000`) is a digitizer of the first kind
+that reports its second contact outside the usual Finger collection. MacTouch reads it there, and
+pinch to zoom has been reported working.
+
 To check a monitor, run `MacTouch --check` (see [Usage](#usage)): it lists the displays, the touch
 screens it found and what it does with each. `hidutil list` shows USB IDs and usage pages (13 is a
 digitizer). Most screens of the first two kinds work without any setup. A controller of the third

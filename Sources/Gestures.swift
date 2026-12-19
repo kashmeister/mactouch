@@ -41,7 +41,7 @@ func continuesTap(_ p: CGPoint) -> Bool {
     log("touch near the last tap, on something else: a new click")
     return false
 }
-var slots: [Int: Slot] = [:]   // keyed by finger collection cookie
+var slots: [Int: Slot] = [:]   // keyed by contact collection cookie
 var mode = Mode.idle, dirty = false, pressSeq = 0, lastN = 0
 var lastPt = CGPoint.zero, twoStart = CGPoint.zero
 var lastTapTime = 0.0, lastTapPt = CGPoint.zero, clicks: Int64 = 1

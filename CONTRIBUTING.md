@@ -86,8 +86,9 @@ If MacTouch reads the screen but touches are wrong (axes, ranges, missing finger
 `MacTouch --probe --raw` and touch the screen. Each line is one HID value with its usage page, usage
 and parent collection. MacTouch expects each contact in a Finger collection (`0x0D/0x22`) with Tip
 Switch (`0x0D/0x42`), X (`0x01/0x30`) and Y (`0x01/0x31`). Rotated or mirrored axes are fixed with the
-display rotation or `--flip-x`, `--flip-y`, `--swap`, and offsets with the calibration wizard. Other
-deviations need a code change in `valueCB`: open an issue with the log.
+display rotation or `--flip-x`, `--flip-y`, `--swap`, and offsets with the calibration wizard. A
+contact in a collection other than Finger is an entry in `otherContactCollections` in
+`KnownDevices.swift`. Other deviations need a code change in `valueCB`: open an issue with the log.
 
 ### 3. An interface without a driver: capture its reports
 
