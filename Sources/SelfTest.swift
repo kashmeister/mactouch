@@ -77,9 +77,11 @@ func runSelfTest() -> Never {
     expect(!isContactCollection(page: 0x0D, usage: 0x04, on: quanta), "Quanta 0408:3000: its Touch Screen collection is no contact")
 
     // Feature report lengths: whole bytes, an ID byte only with an ID, at least the device's largest
-    // feature report (macOS omits padding, so the fields can undercount), 64 when nothing is known.
-    let lengths: [(UInt32, Int, Int, Int)] = [(2, 8, 0, 2), (0, 8, 0, 1), (3, 2048, 0, 257), (1, 12, 0, 3), (0, 13, 0, 2),
-                                              (0, 0, 0, 64), (9, 8, 4, 4), (5, 0, 4, 4), (2, 8, 258, 258), (3, 2048, 64, 257)]
+    // feature report (macOS omits padding, so the fields can undercount), at least 64 when the device
+    // gives no largest size.
+    let lengths: [(UInt32, Int, Int, Int)] = [(2, 8, 1, 2), (0, 8, 1, 1), (3, 2048, 1, 257), (1, 12, 1, 3), (0, 13, 1, 2),
+                                              (0, 0, 0, 64), (2, 8, 0, 64), (3, 2048, 0, 257), (9, 8, 4, 4), (5, 0, 4, 4),
+                                              (2, 8, 258, 258), (3, 2048, 64, 257)]
     for (id, bits, largest, want) in lengths {
         let got = featureReportLength(id: id, bits: bits, largest: largest)
         expect(got == want, "feature report \(id) of \(bits) bits, largest \(largest): \(got) bytes, expected \(want)")

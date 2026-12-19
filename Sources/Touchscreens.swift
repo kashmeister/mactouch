@@ -215,13 +215,13 @@ func readContactCountMaximum(_ t: TouchDevice, _ d: IOHIDDevice, _ els: [IOHIDEl
 }
 
 /// How many bytes to ask for in a GET_REPORT of a feature report: the device's largest feature report,
-/// or this report's fields in whole bytes (plus its ID byte) if that is more; 64 if neither is known.
-/// The fields only give a lower bound, as macOS lists no elements for padding and other constant
-/// fields. Too short a request can fail, while a device answers a longer one with its own report.
+/// or this report's fields in whole bytes (plus its ID byte) if that is more. Without the largest
+/// size, at least 64. The fields only give a lower bound, as macOS lists no elements for padding and
+/// other constant fields. Too short a request can fail, while a device answers a longer one with its
+/// own report.
 func featureReportLength(id: UInt32, bits: Int, largest: Int) -> Int {
     let fields = bits > 0 ? (bits + 7) / 8 + (id != 0 ? 1 : 0) : 0
-    let n = max(largest, fields)
-    return n > 0 ? n : 64
+    return largest > 0 ? max(largest, fields) : max(fields, 64)
 }
 
 /// Matches each device to its profile's display (if connected) and takes or releases single-touch
