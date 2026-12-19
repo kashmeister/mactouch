@@ -62,7 +62,7 @@ func pressMoveTol(clicks: Int64, titlebar: Bool) -> Double { clicks > 1 || title
 // one press-and-drag into a tap and a touch that continues it; in a title bar that touch moves the
 // window with a single-click drag.
 func selectsByDrag(clicks: Int64, titlebar: Bool) -> Bool { clicks > 1 && !titlebar }
-var slots: [Int: Slot] = [:]   // keyed by contact collection cookie (isContactCollection, Touchscreens.swift)
+var slots: [Int: Slot] = [:]   // keyed by contact collection cookie (contactRejection, Touchscreens.swift)
 var mode = Mode.idle, dirty = false, pressSeq = 0, lastN = 0
 var lastPt = CGPoint.zero, twoStart = CGPoint.zero
 var lastTapTime = 0.0, lastTapPt = CGPoint.zero, clicks: Int64 = 1

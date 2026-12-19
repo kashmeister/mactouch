@@ -6,7 +6,7 @@ import IOKit.hid
 // MacTouch reads three kinds of touchscreen, told apart when they attach:
 //   multi-touch   a HID digitizer reporting each contact in its own Finger collection (0x0D/0x22) with
 //                 Tip Switch (0x0D/0x42), X (0x01/0x30) and Y (0x01/0x31), e.g. the Wisecoco's ILITEK
-//                 (a contact in a wrongly labelled collection is read too, see isContactCollection);
+//                 (a contact in a wrongly labelled collection is read too, see contactRejection);
 //                 or a driverless multi-touch interface read over USB (RawUSB.swift)
 //   single touch  an absolute mouse: absolute X/Y plus button 1 (0x09/0x01), which macOS drives as a
 //                 pointer on whichever display the cursor is on, e.g. the CX158 in mouse mode. MacTouch
@@ -50,7 +50,6 @@ final class TouchDevice {
     /// Worked out once as it attaches, so valueCB only looks the parent collection up.
     var contactCollections: [ObjectIdentifier: Set<Int>] = [:]
     var lastReport = 0.0, touching = false
-    var layouts: [UInt64: [InputUsage: FieldLayout]] = [:]   // each service's descriptor, read once (inputLayout)
     var noted = Set<ServiceUsage>()   // fields whose out-of-range values have been logged
     var reportTimes = ReportTimes()   // its report rate, for Smooth Scroll and Zoom
 
@@ -138,16 +137,11 @@ struct HIDUsage: Hashable, CustomStringConvertible {
                                             0x5A: "Secondary Barrel Switch", 0x5B: "Transducer Serial Number"]
 }
 
-/// A HID collection as the contact rule sees it: its usage, and the usages of the input fields
-/// directly in it (not in collections within it).
+/// A collection as the contact rule sees it: its usage, and those of the input fields directly in it.
 struct HIDCollection {
     let usage: HIDUsage
     let inputs: Set<HIDUsage>
 }
-
-/// Whether a digitizer's collection holds one contact, whose Tip Switch, X and Y fill a slot of their
-/// own: whether contactRejection finds no reason it does not.
-func isContactCollection(_ c: HIDCollection) -> Bool { contactRejection(c) == nil }
 
 /// Why a collection holds no contact, or nil if it holds one. A Finger collection (0x0D/0x22) always
 /// does, as every Windows multi-touch descriptor reports a contact in one. A few controllers label one
@@ -177,8 +171,7 @@ func contactRejection(_ c: HIDCollection) -> String? {
     return nil
 }
 
-/// A HID element as the collection walk sees it: its cookie, its parent collection's cookie, what
-/// kind of element it is and its usage.
+/// A HID element as the collection walk sees it.
 struct HIDElementInfo {
     enum Kind { case collection, input, other }
     let cookie: Int, parent: Int?, kind: Kind, usage: HIDUsage
@@ -305,9 +298,8 @@ func enableMultiTouchMode(_ t: TouchDevice, because reason: String? = nil) {
     }
 }
 
-/// Input Mode = 2 (multi-touch), Surface Switch and Button Switch on. These stay synchronous, as
-/// they have always been: SET_REPORT is the request Windows makes of every digitizer, so
-/// controllers answer it promptly.
+/// Input Mode = 2 (multi-touch), Surface Switch and Button Switch on. Synchronous, as always:
+/// controllers answer SET_REPORT promptly, as Windows makes it of every digitizer.
 func setInputMode(_ t: TouchDevice, _ d: IOHIDDevice, _ els: [IOHIDElement]) {
     for e in els where IOHIDElementGetType(e) == kIOHIDElementTypeFeature && IOHIDElementGetUsagePage(e) == 0x0D {
         let value: CFIndex
@@ -319,12 +311,6 @@ func setInputMode(_ t: TouchDevice, _ d: IOHIDDevice, _ els: [IOHIDElement]) {
         let r = IOHIDDeviceSetValue(d, e, IOHIDValueCreateWithIntegerValue(nil, e, mach_absolute_time(), value))
         log("\(t.label): set feature \(hex(IOHIDElementGetUsage(e))) = \(value)" + (r == kIOReturnSuccess ? "" : " failed (\(hex(UInt32(bitPattern: r))))"))
     }
-}
-
-/// A screen set to Not a Touchscreen was left in whatever mode it came up in; set back to another
-/// mode while connected, it is switched to multi-touch then.
-func stoppedIgnoring(profile id: String) {
-    for t in allDevices() where t.profile == id { enableMultiTouchMode(t, because: "no longer set to Not a Touchscreen") }
 }
 
 /// Reading the feature is all some controllers wait for: the Hotlotus 0712:0010 (UPERFECT portable
@@ -355,19 +341,14 @@ func readContactCountMaximum(_ t: TouchDevice, _ d: IOHIDDevice, _ els: [IOHIDEl
 }
 
 /// One GET_REPORT of a feature report, without blocking the main thread: a controller that never
-/// answers would otherwise hold up MacTouch until the USB request gives up (seconds). The answer
-/// comes on the main run loop, where the HID manager schedules its devices before announcing them
-/// (startHID). The HID library copies the answer into the buffer just before the callback, so the
-/// buffer lives in this object, kept by the pending request (a retain the callback releases) and
-/// freed only after it. The object also keeps the device: unplugged meanwhile, it stays scheduled
-/// until the kernel fails the request, rather than released with the request pending. An answer
-/// that never comes therefore leaks the object, its buffer, and the IOHIDDevice with its connection
-/// to the HID driver, rather than risk a copy into freed memory. The kernel fails pending requests
-/// when a device goes, so that takes a driver that keeps a request open forever.
+/// answers would hold up MacTouch for seconds. The answer comes on the main run loop (startHID). The
+/// HID library copies it into the buffer just before the callback, so the pending request keeps this
+/// object (a retain the callback releases), and with it the buffer and the device: one unplugged
+/// meanwhile stays scheduled until the kernel fails the request. A request never answered leaks them
+/// rather than risk a copy into freed memory.
 final class FeatureRead {
-    /// 500 ms: USB gives a device that long to start answering a control request's data stage, and
-    /// a feature report this small is one packet. Controllers answer in milliseconds; this only
-    /// bounds how long a silent one delays the Input Mode write.
+    /// 500 ms: what USB gives a device to start a control request's data stage. Controllers answer in
+    /// milliseconds; this only bounds how long a silent one delays the Input Mode write.
     static let timeout: CFTimeInterval = 0.5
     /// Should the timeout not reach the device's driver, the writes still go out after this.
     static let backstop = 2 * timeout
@@ -580,12 +561,12 @@ func pruneDeadServices() {
 /// touch in a corner. Copies are packed from the lowest bit up.
 /// macOS also gives Report Count > 1 to every element of a usage range (Usage Minimum X, Usage
 /// Maximum Y, Report Count 2: X and Y each say 2, as user space builds both from the range's first
-/// element), whose value is one ordinary field. The report
-/// descriptor tells the two apart (inputLayouts), and a range field is never passed here. Without it to
-/// go by, a value is unpacked only when it is outside the logical range, a copy is wide enough for that
-/// range, and the first copy is inside it. Anything else is left as the integer macOS gave.
-func firstCopy(_ integer: Int, bytes: [UInt8], size: Int, count: Int, lo: Int, hi: Int) -> Int {
-    guard count > 1, integer < lo || integer > hi else { return integer }
+/// element), whose value is one ordinary field. The report descriptor tells the two apart
+/// (inputLayouts): a field of its own is left as is. Otherwise a value is unpacked only when it is
+/// outside the logical range, a copy is wide enough for that range, and the first copy is inside it.
+/// Anything else is left as the integer macOS gave.
+func firstCopy(_ integer: Int, bytes: [UInt8], size: Int, count: Int, lo: Int, hi: Int, layout: FieldLayout = .unknown) -> Int {
+    guard layout != .ownField, count > 1, integer < lo || integer > hi else { return integer }
     let bits = size / count, signed = lo < 0
     guard (1...62).contains(bits), bits <= bytes.count * 8 / count else { return integer }
     let span = 1 << (signed ? bits - 1 : bits)   // what one copy can hold
@@ -597,11 +578,8 @@ func firstCopy(_ integer: Int, bytes: [UInt8], size: Int, count: Int, lo: Int, h
     return first < lo || first > hi ? integer : first
 }
 
-/// How a report descriptor lays out a usage's input fields. Through IOHIDElement, a usage sent several
-/// times (Usage X, Report Count 2) and each usage of a usage range (Usage Minimum X, Usage Maximum Y,
-/// Report Count 2) look the same: Report Count 2, a Report Size, a value as long as that size, and
-/// neighbours with the next cookie and usage. Only the first packs copies into one value, and only
-/// the descriptor says which it is (issue #4).
+/// How a report descriptor lays out a usage's input fields: through IOHIDElement, copies and a usage
+/// range look the same (firstCopy), and only the descriptor tells them apart (issue #4).
 enum FieldLayout: String {
     case copies     // one usage, several fields: macOS packs them into one value
     case ownField   // a field of its own: a usage range, or a usage listed for each field
@@ -669,44 +647,19 @@ func inputLayouts(_ d: [UInt8], limit: Int = 4096) -> [InputUsage: FieldLayout] 
     return layouts
 }
 
-/// The HID service a device reference opens: the same for the HID manager's reference and the one
-/// MacTouch seizes, new when the controller reconnects.
-func serviceID(_ d: IOHIDDevice) -> UInt64 {
-    var id: UInt64 = 0
-    IORegistryEntryGetRegistryEntryID(IOHIDDeviceGetService(d), &id)
-    return id
-}
-
 /// How e's descriptor declares it, worked out on its first value out of range (first is then true)
-/// and kept on the element. The descriptor is read once per service.
-func inputLayout(of e: IOHIDElement, on t: TouchDevice) -> (layout: FieldLayout, first: Bool) {
+/// and kept on the element.
+func inputLayout(of e: IOHIDElement) -> (layout: FieldLayout, first: Bool) {
     let key = "MacTouchInputLayout" as CFString
     if let s = IOHIDElementGetProperty(e, key) as? String, let l = FieldLayout(rawValue: s) { return (l, false) }
-    let d = IOHIDElementGetDevice(e), service = serviceID(d)
-    let layouts = t.layouts[service] ?? inputLayouts((IOHIDDeviceGetProperty(d, kIOHIDReportDescriptorKey as CFString) as? Data).map { [UInt8]($0) } ?? [])
-    t.layouts[service] = layouts
-    let l = layouts[InputUsage(report: IOHIDElementGetReportID(e), page: IOHIDElementGetUsagePage(e), usage: IOHIDElementGetUsage(e))] ?? .unknown
+    let descriptor = IOHIDDeviceGetProperty(IOHIDElementGetDevice(e), kIOHIDReportDescriptorKey as CFString) as? Data
+    let l = inputLayouts(descriptor.map { [UInt8]($0) } ?? [])[InputUsage(report: IOHIDElementGetReportID(e), page: IOHIDElementGetUsagePage(e), usage: IOHIDElementGetUsage(e))] ?? .unknown
     IOHIDElementSetProperty(e, key, l.rawValue as CFString)
     return (l, true)
 }
 
-/// What MacTouch reads from a value outside its logical range, of a field macOS gives with Report
-/// Count > 1: a field of its own as macOS gives it, copies (or a field the descriptor does not settle)
-/// as their first copy if that is in range.
-func outOfRangeValue(_ integer: Int, bytes: [UInt8], size: Int, count: Int, lo: Int, hi: Int, layout: FieldLayout) -> Int {
-    layout == .ownField ? integer : firstCopy(integer, bytes: bytes, size: size, count: count, lo: lo, hi: hi)
-}
-
 /// The fields MacTouch reads, by name, for log lines about them.
-func fieldName(page: UInt32, usage: UInt32) -> String? {
-    switch (page, usage) {
-    case (0x01, 0x30): return "X"
-    case (0x01, 0x31): return "Y"
-    case (0x0D, 0x42): return "Tip Switch"
-    case (0x09, 0x01): return "button 1"
-    default: return nil
-    }
-}
+let fieldNames: [HIDUsage: String] = [.x: "X", .y: "Y", .tipSwitch: "Tip Switch", HIDUsage(0x09, 0x01): "button 1"]
 
 /// The log line for a field macOS gives with Report Count > 1 sending a value out of range: what
 /// MacTouch made of it and why, so a wrong guess can be reported (issue #4).
@@ -730,11 +683,14 @@ func outOfRangeNote(_ field: String, raw: Int, bytes: [UInt8], used: Int, size: 
 /// read by its descriptor's layout, and logged once per usage of each HID service.
 func readOutOfRange(_ t: TouchDevice, _ e: IOHIDElement, _ value: IOHIDValue, _ n: Int, count: Int, lo: Int, hi: Int) -> Int {
     let bytes = [UInt8](UnsafeBufferPointer(start: IOHIDValueGetBytePtr(value), count: IOHIDValueGetLength(value)))
-    let size = Int(IOHIDElementGetReportSize(e)), (layout, first) = inputLayout(of: e, on: t)
-    let v = outOfRangeValue(n, bytes: bytes, size: size, count: count, lo: lo, hi: hi, layout: layout)
+    let size = Int(IOHIDElementGetReportSize(e)), (layout, first) = inputLayout(of: e)
+    let v = firstCopy(n, bytes: bytes, size: size, count: count, lo: lo, hi: hi, layout: layout)
     let page = IOHIDElementGetUsagePage(e), usage = IOHIDElementGetUsage(e)
-    if first, let field = fieldName(page: page, usage: usage),   // checked on each element's first only
-       t.noted.insert(ServiceUsage(service: serviceID(IOHIDElementGetDevice(e)), usage: InputUsage(report: IOHIDElementGetReportID(e), page: page, usage: usage))).inserted {
+    guard first, let field = fieldNames[HIDUsage(page, usage)] else { return v }   // each element's first only
+    // By registry ID: the same service for the HID manager's reference and a seized one.
+    var service: UInt64 = 0
+    IORegistryEntryGetRegistryEntryID(IOHIDDeviceGetService(IOHIDElementGetDevice(e)), &service)
+    if t.noted.insert(ServiceUsage(service: service, usage: InputUsage(report: IOHIDElementGetReportID(e), page: page, usage: usage))).inserted {
         log("\(t.label): " + outOfRangeNote(field, raw: n, bytes: bytes, used: v, size: size, count: count, lo: lo, hi: hi, layout: layout))
     }
     return v
@@ -758,7 +714,7 @@ let valueCB: IOHIDValueCallback = { _, _, _, value in
     let axis = Axis(v: Double(v), lo: Double(lo), hi: Double(hi))
     let key: Int
     switch t.kind {
-    case .multiTouch:   // one slot per contact collection (isContactCollection)
+    case .multiTouch:   // one slot per contact collection (contactRejection)
         guard let parent, t.contactCollections[service]?.contains(Int(IOHIDElementGetCookie(parent))) == true else { return }
         key = Int(IOHIDElementGetCookie(parent))
     case .singleTouch: key = 0

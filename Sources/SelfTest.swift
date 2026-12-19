@@ -172,8 +172,11 @@ func runSelfTest() -> Never {
 
     // Contact collections: Finger always; a wrongly labelled one with Tip Switch, X and Y; never a pen,
     // the device as a whole, or mouse emulation.
+    func why(_ page: UInt32, _ usage: UInt32, _ inputs: [(UInt32, UInt32)]) -> String? {
+        contactRejection(HIDCollection(usage: HIDUsage(page, usage), inputs: Set(inputs.map { HIDUsage($0.0, $0.1) })))
+    }
     func contact(_ page: UInt32, _ usage: UInt32, _ inputs: [(UInt32, UInt32)]) -> Bool {
-        isContactCollection(HIDCollection(usage: HIDUsage(page, usage), inputs: Set(inputs.map { HIDUsage($0.0, $0.1) })))
+        why(page, usage, inputs) == nil
     }
     let tipXY: [(UInt32, UInt32)] = [(0x0D, 0x42), (0x01, 0x30), (0x01, 0x31)]
     let finger = tipXY + [(0x0D, 0x32), (0x0D, 0x51)]   // with In Range and Contact Identifier
@@ -202,20 +205,17 @@ func runSelfTest() -> Never {
     expect(contact(0x01, 0x42, finger + [(0x0D, 0x44), (0x0D, 0x30)]), "with a Contact Identifier it is a finger, pen fields or not")
     expect(contact(0xFF00, 0x01, tipXY + [(0x0D, 0x32)]), "a vendor collection with Tip Switch, X, Y and In Range holds a contact")
     // The log says which test turned a collection down.
-    func why(_ page: UInt32, _ usage: UInt32, _ inputs: [(UInt32, UInt32)]) -> String {
-        contactRejection(HIDCollection(usage: HIDUsage(page, usage), inputs: Set(inputs.map { HIDUsage($0.0, $0.1) }))) ?? "a contact"
-    }
     for (page, usage, inputs, says) in [(UInt32(0x01), UInt32(0x02), tipXY, "Mouse"), (0x01, 0x01, tipXY, "Pointer"),
                                         (0x01, 0x42, tipXY + [(0x0D, 0x44)], "Barrel Switch"), (0x01, 0x42, tipXY + [(0x0D, 0x30)], "Tip Pressure"),
                                         (0x0D, 0x20, pen, "Digitizer page")] {
-        let got = why(page, usage, inputs)
+        let got = why(page, usage, inputs) ?? "a contact"
         expect(got.contains(says), "\(HIDUsage(page, usage)) turned down for its \(says): \(got)")
     }
 
     // The walk: a collection's inputs are the fields directly in it.
     func walk(_ els: [(Int, Int?, HIDElementInfo.Kind, UInt32, UInt32)]) -> Set<Int> {
         let collections = hidCollections(els.map { HIDElementInfo(cookie: $0.0, parent: $0.1, kind: $0.2, usage: HIDUsage($0.3, $0.4)) })
-        return Set(collections.filter { isContactCollection($0.value) }.keys)
+        return Set(collections.filter { contactRejection($0.value) == nil }.keys)
     }
     func fingerAt(_ c: Int, in parent: Int, usage: (UInt32, UInt32) = (0x0D, 0x22)) -> [(Int, Int?, HIDElementInfo.Kind, UInt32, UInt32)] {
         [(c, parent, .collection, usage.0, usage.1), (c + 1, c, .input, 0x0D, 0x42), (c + 2, c, .input, 0x0D, 0x51),
@@ -500,8 +500,8 @@ func runSelfTest() -> Never {
     // Y 0...1856, two 16-bit copies, Report Size given as 32. Values in range, the first element of a
     // usage range (Report Count 2, one field) and Report Count 1 stay as macOS gives them.
     let le = { (v: UInt64, n: Int) in (0..<n).map { UInt8(truncatingIfNeeded: v >> (8 * UInt64($0))) } }
-    func first(_ v: Int, _ n: Int, size: Int, count: Int = 2, lo: Int = 0, hi: Int) -> Int {
-        firstCopy(v, bytes: le(UInt64(truncatingIfNeeded: v), n), size: size, count: count, lo: lo, hi: hi)
+    func first(_ v: Int, _ n: Int, size: Int, count: Int = 2, lo: Int = 0, hi: Int, layout: FieldLayout = .unknown) -> Int {
+        firstCopy(v, bytes: le(UInt64(truncatingIfNeeded: v), n), size: size, count: count, lo: lo, hi: hi, layout: layout)
     }
     expect(first(86443303, 4, size: 32, hi: 2624) == 1319, "ELAN X: 0x05270527 is 1319")
     expect(first(55706450, 4, size: 32, hi: 1856) == 850, "ELAN Y: 0x03520352 is 850")
@@ -573,11 +573,10 @@ func runSelfTest() -> Never {
     expect(pushes.count == 1 && layout(pushes, 0x31, report: 0) == nil, "10000 Pushes: stopped there, no trap")
     // A range field of 0...200 in 16 bits sending 261 (0x0105) would unpack to 5 by the range alone;
     // with the descriptor saying it is a field of its own, it stays 261.
-    let gap = (v: 0x0105, bytes: le(0x0105, 2))
-    expect(outOfRangeValue(gap.v, bytes: gap.bytes, size: 16, count: 2, lo: 0, hi: 200, layout: .unknown) == 5, "no descriptor: the range decides")
-    expect(outOfRangeValue(gap.v, bytes: gap.bytes, size: 16, count: 2, lo: 0, hi: 200, layout: .ownField) == 261, "a field of its own is never unpacked")
-    expect(outOfRangeValue(86443303, bytes: le(86443303, 4), size: 32, count: 2, lo: 0, hi: 2624, layout: .copies) == 1319, "declared copies: the first")
-    expect(outOfRangeValue(86443303, bytes: le(86443303, 4), size: 32, count: 2, lo: 0, hi: 2624, layout: .both) == 1319, "declared both ways: the range decides")
+    expect(first(0x0105, 2, size: 16, hi: 200) == 5, "no descriptor: the range decides")
+    expect(first(0x0105, 2, size: 16, hi: 200, layout: .ownField) == 261, "a field of its own is never unpacked")
+    expect(first(86443303, 4, size: 32, hi: 2624, layout: .copies) == 1319, "declared copies: the first")
+    expect(first(86443303, 4, size: 32, hi: 2624, layout: .both) == 1319, "declared both ways: the range decides")
     let unpacked = outOfRangeNote("X", raw: 86443303, bytes: le(86443303, 4), used: 1319, size: 32, count: 2, lo: 0, hi: 2624, layout: .copies)
     expect(unpacked.hasPrefix("X arrives as 2 packed copies (raw 0x05270527, report size 32, range 0...2624; the descriptor sends it 2 times); using the first, 1319."),
            "the log line for copies: \(unpacked)")

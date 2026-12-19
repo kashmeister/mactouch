@@ -338,7 +338,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if key == "mode", let id {   // a screen's mode lives only in its profile
             let was = profileMode(id)
             setProfile(id, "mode", kv[1]); log("set mode = \(kv[1]) for \(profileName(id))")
-            if was == .ignore && profileMode(id) != .ignore { stoppedIgnoring(profile: id) }
+            if was == .ignore && profileMode(id) != .ignore {   // left in whatever mode it came up in until now
+                for t in allDevices() where t.profile == id { enableMultiTouchMode(t, because: "no longer set to Not a Touchscreen") }
+            }
             if activeDevice?.profile == id { endGesture() }
             refreshDisplays(); updateIcon(); return
         }
