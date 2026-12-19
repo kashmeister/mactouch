@@ -31,8 +31,10 @@ controller always powers up in digitizer mode, and stays there as long as MacTou
 before macOS's HID driver reads it.
 
 The Iiyama ProLite T2250MTS (Quanta controller, USB `0408:3000`) is a digitizer of the first kind
-that reports its second contact outside the usual Finger collection. MacTouch reads it there, and
-pinch to zoom has been reported working.
+that reports its second contact outside the usual Finger collection. MacTouch reads a contact from
+any collection with Tip Switch, X and Y directly in it that is not on the Digitizer page, not a
+Pointer or Mouse, and not a pen (a pen-only field or Tip Pressure, without a Contact Identifier).
+Pinch to zoom has been reported working on this screen.
 
 The Hotlotus controller, USB `0712:0010`, in the UPERFECT 15.6" portable touch display (PDS-565), is
 a digitizer that emulates a mouse until the host reads its Contact Count Maximum; MacTouch does that

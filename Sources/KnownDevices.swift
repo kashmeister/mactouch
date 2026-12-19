@@ -140,18 +140,3 @@ func knownController(for id: USBID) -> KnownController? { knownControllers(for: 
 /// The other USB IDs of those controllers, whose profiles share a display with id's.
 func siblingModes(of id: USBID) -> [USBID] { knownControllers(for: id).flatMap(\.modes).filter { $0 != id } }
 let rawInterfaces = knownControllers.compactMap(\.raw)
-
-// MARK: contacts outside a Finger collection
-
-/// HID multi-touch digitizers that report a contact in a collection other than Finger (0x0D/0x22):
-/// the usage page and usage of each such collection, by USB ID. Every one of them is a contact of its own.
-let otherContactCollections: [USBID: [(page: UInt32, usage: UInt32)]] = [
-    // Quanta controller in the Iiyama ProLite T2250MTS: its first contact is in a Finger
-    // collection, its second, with Tip Switch, X and Y, in one with usage 0x01/0x42.
-    USBID(0x0408, 0x3000): [(0x01, 0x42)],
-]
-
-/// Whether a HID collection holds one contact.
-func isContactCollection(page: UInt32, usage: UInt32, on id: USBID) -> Bool {
-    (page, usage) == (0x0D, 0x22) || otherContactCollections[id]?.contains { $0 == (page, usage) } == true
-}

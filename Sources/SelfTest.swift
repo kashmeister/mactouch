@@ -68,13 +68,71 @@ func runSelfTest() -> Never {
     expect(v.map { abs($0.x) < 1e-6 && abs($0.y - 1000) < 1e-6 } == true, "release speed 1000 pt/s, without the lift-off jump: \(String(describing: v))")
     expect(releaseVelocity(flick, at: 100.2) == nil, "no momentum after the finger stopped")
 
-    // Contact collections: Finger on every controller, the others only on the controller listed with them.
-    let quanta = USBID(0x0408, 0x3000), other = USBID(0x222A, 0x0001)
-    expect(isContactCollection(page: 0x0D, usage: 0x22, on: other), "a Finger collection holds a contact")
-    expect(isContactCollection(page: 0x0D, usage: 0x22, on: quanta), "Quanta 0408:3000: its Finger collection holds a contact")
-    expect(isContactCollection(page: 0x01, usage: 0x42, on: quanta), "Quanta 0408:3000: its 0x01/0x42 collection holds its second contact")
-    expect(!isContactCollection(page: 0x01, usage: 0x42, on: other), "a 0x01/0x42 collection is no contact on other controllers")
-    expect(!isContactCollection(page: 0x0D, usage: 0x04, on: quanta), "Quanta 0408:3000: its Touch Screen collection is no contact")
+    // Contact collections: Finger always; a wrongly labelled one with Tip Switch, X and Y; never a pen,
+    // the device as a whole, or mouse emulation.
+    func contact(_ page: UInt32, _ usage: UInt32, _ inputs: [(UInt32, UInt32)]) -> Bool {
+        isContactCollection(HIDCollection(usage: HIDUsage(page, usage), inputs: Set(inputs.map { HIDUsage($0.0, $0.1) })))
+    }
+    let tipXY: [(UInt32, UInt32)] = [(0x0D, 0x42), (0x01, 0x30), (0x01, 0x31)]
+    let finger = tipXY + [(0x0D, 0x32), (0x0D, 0x51)]   // with In Range and Contact Identifier
+    let pen = tipXY + [(0x0D, 0x32), (0x0D, 0x30), (0x0D, 0x44), (0x0D, 0x45), (0x0D, 0x3C)]
+    expect(contact(0x0D, 0x22, finger), "a Finger collection holds a contact")
+    expect(contact(0x0D, 0x22, [(0x01, 0x30), (0x01, 0x31)]), "a Finger collection without Tip Switch still holds one")
+    expect(contact(0x01, 0x42, tipXY), "Quanta 0408:3000: its 0x01/0x42 collection with Tip Switch, X and Y holds a contact")
+    expect(contact(0x01, 0x42, finger + [(0x0D, 0x30)]), "a wrongly labelled finger with Tip Pressure and Contact Identifier holds one")
+    expect(!contact(0x01, 0x42, [(0x01, 0x30), (0x01, 0x31)]), "a wrongly labelled collection without Tip Switch holds none")
+    expect(!contact(0x01, 0x42, [(0x0D, 0x42), (0x01, 0x30)]), "nor one without Y")
+    expect(!contact(0x0D, 0x20, pen), "a Stylus collection holds no contact")
+    expect(!contact(0x0D, 0x20, finger), "nor a Stylus with a Contact Identifier: the Digitizer page decides first")
+    expect(!contact(0x0D, 0x21, tipXY), "nor a Puck")
+    expect(!contact(0x0D, 0x02, tipXY), "nor a Pen device collection")
+    expect(!contact(0x0D, 0x01, tipXY), "nor a Digitizer device collection")
+    expect(!contact(0x0D, 0x04, [(0x0D, 0x54)]), "a Touch Screen collection of Finger collections is no contact itself")
+    expect(!contact(0x0D, 0x04, tipXY), "nor is a Touch Screen's single-input report")
+    expect(!contact(0x01, 0x02, [(0x09, 0x01), (0x09, 0x02), (0x01, 0x30), (0x01, 0x31)]), "mouse emulation holds no contact")
+    expect(!contact(0x01, 0x02, tipXY), "nor a Mouse with Tip Switch")
+    expect(!contact(0x01, 0x02, finger), "nor a Mouse with Tip Switch and Contact Identifier")
+    expect(!contact(0x01, 0x01, tipXY), "nor a Pointer with Tip Switch")
+    expect(!contact(0x01, 0x42, pen), "a wrongly labelled pen holds no contact")
+    expect(!contact(0x01, 0x42, tipXY + [(0x0D, 0x44)]), "nor a collection with a Barrel Switch")
+    expect(!contact(0x01, 0x42, tipXY + [(0x0D, 0x30)]), "nor one with Tip Pressure and no Contact Identifier")
+    expect(contact(0x01, 0x42, tipXY + [(0x0D, 0x3F)]), "Azimuth is a finger's orientation too, no sign of a pen")
+    expect(contact(0x01, 0x42, finger + [(0x0D, 0x44), (0x0D, 0x30)]), "with a Contact Identifier it is a finger, pen fields or not")
+    expect(contact(0xFF00, 0x01, tipXY + [(0x0D, 0x32)]), "a vendor collection with Tip Switch, X, Y and In Range holds a contact")
+    // The log says which test turned a collection down.
+    func why(_ page: UInt32, _ usage: UInt32, _ inputs: [(UInt32, UInt32)]) -> String {
+        contactRejection(HIDCollection(usage: HIDUsage(page, usage), inputs: Set(inputs.map { HIDUsage($0.0, $0.1) }))) ?? "a contact"
+    }
+    for (page, usage, inputs, says) in [(UInt32(0x01), UInt32(0x02), tipXY, "Mouse"), (0x01, 0x01, tipXY, "Pointer"),
+                                        (0x01, 0x42, tipXY + [(0x0D, 0x44)], "Barrel Switch"), (0x01, 0x42, tipXY + [(0x0D, 0x30)], "Tip Pressure"),
+                                        (0x0D, 0x20, pen, "Digitizer page")] {
+        let got = why(page, usage, inputs)
+        expect(got.contains(says), "\(HIDUsage(page, usage)) turned down for its \(says): \(got)")
+    }
+
+    // The walk: a collection's inputs are the fields directly in it.
+    func walk(_ els: [(Int, Int?, HIDElementInfo.Kind, UInt32, UInt32)]) -> Set<Int> {
+        let collections = hidCollections(els.map { HIDElementInfo(cookie: $0.0, parent: $0.1, kind: $0.2, usage: HIDUsage($0.3, $0.4)) })
+        return Set(collections.filter { isContactCollection($0.value) }.keys)
+    }
+    func fingerAt(_ c: Int, in parent: Int, usage: (UInt32, UInt32) = (0x0D, 0x22)) -> [(Int, Int?, HIDElementInfo.Kind, UInt32, UInt32)] {
+        [(c, parent, .collection, usage.0, usage.1), (c + 1, c, .input, 0x0D, 0x42), (c + 2, c, .input, 0x0D, 0x51),
+         (c + 3, c, .input, 0x01, 0x30), (c + 4, c, .input, 0x01, 0x31)]
+    }
+    let screen: [(Int, Int?, HIDElementInfo.Kind, UInt32, UInt32)] = [(1, nil, .collection, 0x0D, 0x04), (2, 1, .input, 0x0D, 0x54),
+                                                                     (3, 1, .other, 0x0D, 0x55)]
+    expect(walk(screen + fingerAt(10, in: 1) + fingerAt(20, in: 1)) == [10, 20], "two Finger collections, and not the Touch Screen around them")
+    expect(walk(screen + fingerAt(10, in: 1) + fingerAt(20, in: 1, usage: (0x01, 0x42))) == [10, 20], "Quanta-like: a Finger and a 0x01/0x42 sibling")
+    expect(walk([(1, nil, .collection, 0x01, 0x42), (2, nil, .input, 0x0D, 0x42), (3, nil, .input, 0x01, 0x30), (4, nil, .input, 0x01, 0x31)]).isEmpty,
+           "fields outside a collection are no collection's")
+    // A Finger holding Tip Switch, with X and Y in a physical collection inside it: the Finger is a
+    // contact, the physical collection (no Tip Switch of its own) is not.
+    let nested: [(Int, Int?, HIDElementInfo.Kind, UInt32, UInt32)] = [(10, 1, .collection, 0x0D, 0x22), (11, 10, .input, 0x0D, 0x42),
+                                                                     (12, 10, .collection, 0x01, 0x00), (13, 12, .input, 0x01, 0x30),
+                                                                     (14, 12, .input, 0x01, 0x31)]
+    expect(walk(screen + nested) == [10], "direct children only: a physical collection in a Finger is not a contact of its own")
+    expect(walk(screen + fingerAt(10, in: 1).map { ($0.0, $0.1, $0.2 == .input ? .other : $0.2, $0.3, $0.4) } + fingerAt(20, in: 1, usage: (0x01, 0x42))
+                .map { ($0.0, $0.1, $0.2 == .input ? .other : $0.2, $0.3, $0.4) }) == [10], "feature and output fields are not inputs")
 
     // Feature report lengths: whole bytes, an ID byte only with an ID, at least the device's largest
     // feature report (macOS omits padding, so the fields can undercount), at least 64 when the device
