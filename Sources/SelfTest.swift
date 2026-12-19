@@ -83,6 +83,7 @@ func runSelfTest() -> Never {
     expect(!contact(0x01, 0x42, [(0x01, 0x30), (0x01, 0x31)]), "a wrongly labelled collection without Tip Switch holds none")
     expect(!contact(0x01, 0x42, [(0x0D, 0x42), (0x01, 0x30)]), "nor one without Y")
     expect(!contact(0x0D, 0x20, pen), "a Stylus collection holds no contact")
+    expect(!contact(0x0D, 0x20, finger), "nor a Stylus with a Contact Identifier: the Digitizer page decides first")
     expect(!contact(0x0D, 0x21, tipXY), "nor a Puck")
     expect(!contact(0x0D, 0x02, tipXY), "nor a Pen device collection")
     expect(!contact(0x0D, 0x01, tipXY), "nor a Digitizer device collection")
