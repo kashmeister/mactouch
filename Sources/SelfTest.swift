@@ -145,6 +145,25 @@ func runSelfTest() -> Never {
         expect(got == want, "feature report \(id) of \(bits) bits, largest \(largest): \(got) bytes, expected \(want)")
     }
 
+    // A digitizer is switched to multi-touch again when its display comes back, not on its first
+    // check (attaching did that), a new pairing, or a display that stays connected or goes.
+    let paired = "uuid:A", d1: CGDirectDisplayID = 5, d2: CGDirectDisplayID = 6
+    let returns: [(DisplayCheck?, DisplayCheck, Bool, String)] = [
+        (nil, DisplayCheck(spec: paired, display: d1), false, "first check after attaching"),
+        (DisplayCheck(spec: paired, display: nil), DisplayCheck(spec: paired, display: d1), true, "display reconnected"),
+        (DisplayCheck(spec: paired, display: d1), DisplayCheck(spec: paired, display: d2), true, "reconnected between checks, new display ID"),
+        (DisplayCheck(spec: paired, display: d1), DisplayCheck(spec: paired, display: d1), false, "display stays connected"),
+        (DisplayCheck(spec: paired, display: d1), DisplayCheck(spec: paired, display: nil), false, "display disconnected"),
+        (DisplayCheck(spec: paired, display: nil), DisplayCheck(spec: paired, display: nil), false, "display stays disconnected"),
+        (DisplayCheck(spec: "", display: nil), DisplayCheck(spec: paired, display: d1), false, "screen just paired"),
+        (DisplayCheck(spec: paired, display: d1), DisplayCheck(spec: "uuid:B", display: d2), false, "paired with another display"),
+        (DisplayCheck(spec: "", display: nil), DisplayCheck(spec: "", display: nil), false, "unpaired"),
+        (DisplayCheck(spec: "main", display: d1), DisplayCheck(spec: "main", display: d1), false, "the main display, unchanged"),
+    ]
+    for (before, after, want, what) in returns {
+        expect(displayCameBack(from: before, to: after) == want, "display came back (\(what)): expected \(want)")
+    }
+
     // Hold Left Button: off unless chosen, so a long press keeps right-clicking; kept per screen.
     expect(!Config().holdLeftButton, "a long press right-clicks by default")
     expect(profileKeys.contains("holdLeftButton") && options.contains { $0.key == "holdLeftButton" && $0.kind == .bool },
