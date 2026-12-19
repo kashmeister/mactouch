@@ -52,6 +52,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         CGDisplayRegisterReconfigurationCallback({ _, flags, _ in
             if !flags.contains(.beginConfigurationFlag) { DispatchQueue.main.async { refreshDisplays() } }
         }, nil)
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in
+            displaysWoke()
+        }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             let before = devices.values.map { $0.display }
             refreshDisplays()

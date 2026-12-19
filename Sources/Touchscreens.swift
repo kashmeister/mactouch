@@ -42,7 +42,8 @@ final class TouchDevice {
     var seizeFailed = false
     var profile: String?
     var display: CGDirectDisplayID?   // its profile's display, while connected
-    var settingMode = false   // enableMultiTouchMode is waiting for the device
+    var lastDisplayCheck: DisplayCheck?   // what refreshDisplays found last time; nil before the first
+    var settingMode = false, modeSetAt = -Double.infinity   // enableMultiTouchMode in progress, and when it last started
     var slots: [Int: Slot] = [:]
     var lastReport = 0.0, touching = false
 
@@ -175,11 +176,12 @@ func newProfile(for t: TouchDevice) -> String {
 /// same where those features exist, in the same order: the writes follow the read's answer, failure
 /// or timeout. A device MacTouch takes from macOS is reconfigured on rawQueue as it attaches, so
 /// its HID service, if one appears first, is left alone. A screen set to Not a Touchscreen is sent
-/// nothing. One run at a time per screen.
-func enableMultiTouchMode(_ t: TouchDevice) {
+/// nothing. `reason` says why it runs again after attaching (logged); one run at a time per screen.
+func enableMultiTouchMode(_ t: TouchDevice, because reason: String? = nil) {
     guard t.kind == .multiTouch, t.mode != .ignore, !checkOnly, !t.settingMode, let d = t.services.first,
           !rawInterfaces.contains(where: { $0.id == t.id && $0.takeDevice }) else { return }
-    t.settingMode = true
+    if let reason { log("\(t.label): \(reason); switching it to multi-touch again") }
+    t.settingMode = true; t.modeSetAt = now()
     let els = IOHIDDeviceCopyMatchingElements(d, nil, IOOptionBits(kIOHIDOptionsTypeNone)) as? [IOHIDElement] ?? []
     readContactCountMaximum(t, d, els) {
         t.settingMode = false
@@ -306,12 +308,37 @@ func featureReportLength(id: UInt32, bits: Int, largest: Int) -> Int {
 /// touchscreen, and the notice of it can be missed.
 func refreshDisplays() {
     pruneDeadServices()
-    for t in devices.values {
+    for t in allDevices() {
         let spec = t.profile.flatMap { screens[$0]?["display"] as? String } ?? ""
         t.display = spec == "main" ? CGMainDisplayID() : spec.isEmpty ? nil : display(for: spec)
+        let check = DisplayCheck(spec: spec, display: t.display)
+        // A panel switched off, or unplugged from video, may have reset its controller to a mouse.
+        if displayCameBack(from: t.lastDisplayCheck, to: check) { enableMultiTouchMode(t, because: "display connected") }
+        t.lastDisplayCheck = check
     }
     if !pairing.active, let t = pairing.waiting.first(where: isConnected) { pairing.request(t) }
     updateSeizes()
+}
+
+/// What refreshDisplays found for a screen: its profile's display setting, and the display matched.
+struct DisplayCheck { var spec: String, display: CGDirectDisplayID? }
+
+/// Whether a screen's display has just come back: the same display setting as at the last check,
+/// and a display connected now that was not then (or another one: it was reconnected between
+/// checks). A first check (the screen just attached, which sets its mode already) or a new pairing
+/// (nothing changed at the panel) is no return.
+func displayCameBack(from before: DisplayCheck?, to after: DisplayCheck) -> Bool {
+    guard let before, before.spec == after.spec, let d = after.display else { return false }
+    return before.display != d
+}
+
+/// After the displays wake, each digitizer is switched to multi-touch again: a controller can reset
+/// with its panel, and the Hotlotus 0712:0010 sends touches only once its panel has a picture. 3 s
+/// gives the displays time to show one; a screen whose display reconnected meanwhile was done then.
+func displaysWoke() {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+        for t in allDevices() where now() - t.modeSetAt > 3 { enableMultiTouchMode(t, because: "displays woke from sleep") }
+    }
 }
 
 /// Makes t the screen whose touches drive the gestures, with its profile's settings.
