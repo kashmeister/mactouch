@@ -114,32 +114,50 @@ func runSelfTest() -> Never {
     // A full-screen window's hidden buttons leave the top left of its content to double taps.
     expect(!nearWindowButton(CGPoint(x: 26, y: 59), buttons, fullScreen: true), "full screen: no window-button rule")
 
-    // Wiring, with mouse events recorded instead of posted and log lines silenced.
+    // Wiring, with events recorded instead of posted, log lines silenced, and the settle timers run.
     func silently(_ f: () -> Void) {
         fflush(stdout); let saved = dup(1), null = open("/dev/null", O_WRONLY)
         dup2(null, 1); f(); fflush(stdout); dup2(saved, 1); close(saved); close(null)
     }
-    var sunk: [CGEventType] = []
-    eventSink = { t, _ in sunk.append(t) }
+    cfg = Config()   // the defaults: --self-test runs before main.swift loads the settings
+    func wait(_ s: Double) { silently { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) } }
     let landed = CGPoint(x: 500, y: 40), moved = CGPoint(x: 530, y: 40)
+    let press: [PostedEvent] = [.mouse(.mouseMoved), .mouse(.leftMouseDown), .mouse(.leftMouseDragged)]
+    // A touch-down, then a move into a drag `arrived` s after the pointer came from another display.
     func pressDrag(arrived: Double?) {
-        sunk = []; pressSeq += 1; mode = .pending(landed, pressSeq); settleWait = nil
+        recordedEvents = []; silently(touchTakesPointer); pressSeq += 1; mode = .pending(landed, pressSeq); lastN = 1
         pointerArrivedAt = arrived.map { now() - $0 }
         silently { startDrag(landed, moved) }
     }
     func dragging() -> Bool { if case .dragging = mode { return true }; return false }
     pressDrag(arrived: 0.05)
-    expect(sunk.isEmpty && !dragging() && settleWait != nil, "50 ms after a jump the drag waits: posted \(sunk.map(\.rawValue))")
+    expect(recordedEvents == [] && !dragging() && settleWait != nil, "50 ms after a jump the drag waits: \(recordedEvents ?? [])")
     pressDrag(arrived: 0.2)
-    expect(sunk == [.mouseMoved, .leftMouseDown, .leftMouseDragged] && dragging() && settleWait == nil,
-           "200 ms after a jump the drag presses at the press point: posted \(sunk.map(\.rawValue))")
+    expect(recordedEvents == press && dragging() && settleWait == nil, "200 ms after a jump the drag presses at the press point: \(recordedEvents ?? [])")
     pressDrag(arrived: nil)
-    expect(sunk == [.mouseMoved, .leftMouseDown, .leftMouseDragged] && dragging(), "no jump: the drag presses at once")
+    expect(recordedEvents == press && dragging(), "no jump: the drag presses at once")
+    // The wait's timer presses for its own touch only, with the finger still down.
+    pressDrag(arrived: 0.14); silently { endGesture() }   // paused 10 ms before the press: the wait is left
+    pressDrag(arrived: 0.05)   // the next touch waits 100 ms of its own
+    wait(0.05)
+    expect(recordedEvents == [] && !dragging(), "a wait left by a paused touch does not press for the next: \(recordedEvents ?? [])")
+    wait(0.15)
+    expect(recordedEvents == press && dragging(), "the next touch's drag presses at its own deadline: \(recordedEvents ?? [])")
+    pressDrag(arrived: 0.14); pressSeq += 1; mode = .pending(landed, pressSeq)   // were a wait ever left to a new touch
+    wait(0.05)
+    expect(recordedEvents == [] && !dragging(), "an earlier touch's timer never presses for a later one: \(recordedEvents ?? [])")
+    pressDrag(arrived: 0.14); lastN = 0   // lifted while pairing took the reports
+    wait(0.05)
+    expect(recordedEvents == [] && !dragging(), "no press for a finger that lifted unseen: \(recordedEvents ?? [])")
+    pressDrag(arrived: 0.14); slots = [:]; lastPt = CGPoint(x: 545, y: 40)
+    silently { commit() }   // lifted 45 pt on: no tap, and the wait ends
+    wait(0.05)
+    expect(recordedEvents == [] && settleWait == nil, "a finger lifted before the pointer settled ends the wait: \(recordedEvents ?? [])")
     pressNearButtons = true; pressClicks = 1; recordTap(at: landed)
     expect(lastTapNearButtons, "a tap at the window buttons is remembered as one")
     pressNearButtons = false; recordTap(at: moved)
     expect(!lastTapNearButtons, "and a tap elsewhere as not")
-    eventSink = nil; mode = .idle; settleWait = nil; pointerArrivedAt = nil; lastTapTime = 0; clicks = 1
+    recordedEvents = nil; mode = .idle; settleWait = nil; pointerArrivedAt = nil; lastTapTime = 0; clicks = 1; lastN = 0
 
     // A finger rolling 15 pt in a title bar does not move the window; elsewhere 15 pt is a move.
     expect(pressMoveTol(clicks: 1, titlebar: true) > 15, "a title bar press may wobble 15 pt")
@@ -431,8 +449,7 @@ func runSelfTest() -> Never {
 
     // The engine's own scroll and zoom calls, their events recorded instead of posted: 10 reports of
     // 5 pt at 89 Hz, then the lift (no momentum, which needs the real clock).
-    let savedCfg = cfg
-    cfg = Config(); cfg.momentum = 0
+    cfg.momentum = 0
     func scrolled(smooth: Bool, ticks: Bool = true, end: () -> Void) -> [PostedEvent] {
         cfg.smoothGestures = smooth; recordedEvents = []; accX = 0; accY = 0
         beginScroll(at: 0)
@@ -491,10 +508,11 @@ func runSelfTest() -> Never {
     let cutZoom = zoomed(smooth: true, ticks: false) { mode = .two(.zero, 0, .zoom); endGesture() }
     expect(cutZoom.count == 3 && cutZoom.last == .magnify(0, 4) && abs(zoomOf(cutZoom) - 1.6) < 1e-9,
            "a zoom cut short by a pause or unplug posts the rest at once, then ends: \(cutZoom)")
+    let touchedZoom = zoomed(smooth: true, ticks: false) { liftZoom(at: .zero); _ = touchStopsScrolls() }
+    expect(touchedZoom == cutZoom && zoomEnding == nil, "a touch-down right after the lift ends the zoom at once: \(touchedZoom)")
     let liftedThenPaused = zoomed(smooth: true, ticks: false) { liftZoom(at: .zero); endGesture() }
     expect(liftedThenPaused.filter { $0 == .magnify(0, 4) }.count == 1 && liftedThenPaused.last == .magnify(0, 4) && zoomEnding == nil
            && abs(zoomOf(liftedThenPaused) - 1.6) < 1e-9, "a pause or unplug while a lifted zoom catches up ends it once, at once: \(liftedThenPaused)")
-    cfg = savedCfg
 
     // A field sent more than once reads as its first copy. ELAN 04f3:5512 (issue #4): X 0...2624 and
     // Y 0...1856, two 16-bit copies, Report Size given as 32. Values in range, the first element of a

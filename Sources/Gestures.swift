@@ -86,9 +86,16 @@ let src = CGEventSource(stateID: .hidSystemState)
 
 // MARK: event output
 
-var eventSink: ((CGEventType, CGPoint) -> Void)?   // the self-test records mouse events here instead of posting them
+// The self-test records events here instead of posting them.
+enum PostedEvent: Equatable { case mouse(CGEventType), scroll(Int32, Int32, ScrollPhase, MomentumPhase), magnify(Double, Int64) }
+var recordedEvents: [PostedEvent]?
+func recorded(_ e: PostedEvent) -> Bool {
+    guard recordedEvents != nil else { return false }
+    recordedEvents!.append(e); return true
+}
+
 func post(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left, clickState: Int64 = 1) {
-    if let eventSink { eventSink(type, p); return }
+    if recorded(.mouse(type)) { return }
     guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: button) else { return }
     if type != .mouseMoved { e.setIntegerValueField(.mouseEventClickState, value: clickState) }
     e.post(tap: .cghidEventTap)
@@ -190,13 +197,15 @@ func pointerSettled(since: Double?) -> Bool { since.map { $0 >= pointerSettle } 
 
 // A drag waiting for the pointer to settle. The controller may stop reporting while the finger rests,
 // so a timer presses at the deadline rather than the next report.
-var settleWait: (from: CGPoint, clicks: Int64, seq: Int)?
+// Each touch-down and lift ends the wait; the timer also checks it is still its touch, with one finger
+// down (reports taken by pairing or calibration meanwhile can lift it unseen).
+var settleWait: (from: CGPoint, clicks: Int64)?
 func awaitSettle(_ from: CGPoint, clicks n: Int64, after delay: Double) {
     guard settleWait == nil else { return }   // already waiting: one timer per touch
     let seq = pressSeq
-    settleWait = (from, n, seq)
+    settleWait = (from, n)
     DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-        guard let w = settleWait, w.seq == seq, pressSeq == seq, lastN == 1 else { return }
+        guard let w = settleWait, pressSeq == seq, lastN == 1 else { return }
         settleWait = nil   // so that startDrag, should the timer be a hair early, waits again
         switch mode {
         case .pending, .held: startDrag(w.from, shifted(lastPt), clicks: w.clicks)
@@ -309,10 +318,6 @@ enum ScrollPhase: Int64 { case none = 0, began = 1, changed = 2, ended = 4 }
 enum MomentumPhase: Int64 { case none = 0, begin = 1, `continue` = 2, end = 3 }
 var scrollPhaseOpen = false
 
-// The self-test records scroll and magnify events here instead of posting them.
-enum PostedEvent: Equatable { case scroll(Int32, Int32, ScrollPhase, MomentumPhase), magnify(Double, Int64) }
-var recordedEvents: [PostedEvent]?
-
 func scroll(_ dx: Double, _ dy: Double, _ phase: ScrollPhase = .none, momentum: MomentumPhase = .none) {
     let dir = cfg.invertScroll ? -1.0 : 1.0
     accX += dx * cfg.scrollScale * dir; accY += dy * cfg.scrollScale * dir
@@ -320,7 +325,7 @@ func scroll(_ dx: Double, _ dy: Double, _ phase: ScrollPhase = .none, momentum: 
     let marker = phase == .began || phase == .ended || momentum == .begin || momentum == .end   // sent even without movement
     if ix == 0 && iy == 0 && !marker { return }
     accX -= Double(ix); accY -= Double(iy)
-    if recordedEvents != nil { recordedEvents!.append(.scroll(ix, iy, phase, momentum)); return }
+    if recorded(.scroll(ix, iy, phase, momentum)) { return }
     guard let e = CGEvent(scrollWheelEvent2Source: src, units: .pixel, wheelCount: 2, wheel1: iy, wheel2: ix, wheel3: 0) else { return }
     e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
     e.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase.rawValue)
@@ -348,13 +353,11 @@ func finishScroll() { endScroll(); startMomentum() }
 
 // MARK: smooth scroll and zoom
 
-// Some panels report out of step with the display (the ELAN 04f3:5512 at about 89 Hz, against 60 or
-// 120 Hz), so posting each report's move as it comes gives frames with one report's travel and frames
-// with two: content moves in uneven steps. With Smooth Scroll and Zoom, a scroll or zoom follows the
-// fingers' path a little behind them instead, sampled at a steady rate and interpolated between
-// reports. Off by default: it adds latency, and panels that report in step with the display gain
-// nothing. While it is off nothing here runs: a path is only active once begun with smooth set.
-// After tvlgiao's proposal in issues #4 and #5.
+// Some panels report out of step with the display (the ELAN 04f3:5512 at about 89 Hz), so posting each
+// report's move as it comes gives frames with one report's travel and frames with two. With Smooth
+// Scroll and Zoom, a gesture follows the fingers' path a little behind them, sampled at a steady rate.
+// Off by default: it adds latency, and while off nothing here runs (a path is only active once begun
+// with smooth set). After tvlgiao's proposal in issues #4 and #5.
 
 /// The intervals between a screen's reports while a finger is down, the last 16 of them. Gaps beyond
 /// 4 to 40 ms are no report rate: reports merged by a busy main thread, or a finger resting on a panel
@@ -396,11 +399,10 @@ func followDelay(interval: Double?) -> Double {
     return min(max(1.25 * i, 0.008), 0.025)
 }
 
-/// Samples per second: a whole number of samples per display frame, as many as fit in 240 a second but
-/// at least two (so twice the refresh above 120 Hz: 288 at 144 Hz, 480 at 240 Hz). A timer drifts against the display; with one sample per frame, the
-/// drift makes a frame with none and then one with two, and with a ratio that is not whole (240 against
-/// 144 Hz) the steps per frame alternate, the very unevenness smoothing removes. An unknown refresh
-/// counts as 60.
+/// Samples per second: a whole number per display frame (an unknown refresh counts as 60), as many as
+/// fit in 240 a second but at least two. A timer drifts against the display: with one sample per frame
+/// some frames get none and some two, and with a ratio that is not whole the steps per frame alternate,
+/// the very unevenness smoothing removes.
 func followRate(refresh: Double) -> Double {
     let r = refresh > 0 ? refresh : 60
     return r * max(2, (240 / r).rounded(.down))
@@ -492,12 +494,6 @@ func followTick(at t: Double = now()) {
     if s.done && z.done { followTimer?.invalidate(); followTimer = nil }
 }
 
-/// A lifted gesture still catching up ends at once, and its momentum starts, for the touch to catch.
-func finishFollowing() {
-    if scrollEnding { finishScroll() }
-    if let c = zoomEnding { endZoom(at: c) }
-}
-
 func postScrollStep(_ m: CGPoint) { if m != .zero { scroll(m.x, m.y, .changed) } }
 func postZoomStep(_ l: Double) { if l != 0 { magnify((exp(l) - 1) * cfg.zoomScale, phase: 2, at: zoomCentre) } }
 
@@ -578,7 +574,7 @@ func stopMomentum() -> Bool {
 let gestureType = unsafeBitCast(UInt32(29), to: CGEventType.self)
 func field(_ n: UInt32) -> CGEventField { unsafeBitCast(n, to: CGEventField.self) }
 func magnify(_ m: Double, phase: Int64, at p: CGPoint) {   // phase: 1 began, 2 changed, 4 ended
-    if recordedEvents != nil { recordedEvents!.append(.magnify(m, phase)); return }
+    if recorded(.magnify(m, phase)) { return }
     guard let e = CGEvent(source: nil) else { return }
     e.type = gestureType
     e.location = p
@@ -679,7 +675,8 @@ func zoomAnchor(touchDown: Double, now d: Double) -> Double { max(touchDown, d /
 /// A touch-down cannot wait for a lifted gesture to catch up: that ends now. Then the touch stops any
 /// momentum scroll; returns whether it stopped one.
 func touchStopsScrolls() -> Bool {
-    finishFollowing()
+    if scrollEnding { finishScroll() }   // its momentum starts, for the touch to catch
+    if let c = zoomEnding { endZoom(at: c) }
     return stopMomentum()
 }
 
