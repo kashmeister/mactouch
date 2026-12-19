@@ -342,7 +342,9 @@ func pruneDeadServices() {
 /// macOS also gives Report Count > 1 to the first element of a usage range (Usage Minimum X, Usage
 /// Maximum Y, Report Count 2), whose value is one ordinary field. The two look alike, so a value is
 /// unpacked only when it is outside the logical range, a copy is wide enough for that range, and the
-/// first copy is inside it. Anything else is left as the integer macOS gave.
+/// first copy is inside it. Anything else is left as the integer macOS gave. What this cannot tell
+/// apart: a usage-range field whose range fits in a fraction of it (maximum 200 in 16 bits) reporting
+/// past its maximum, which no touch X or Y has been seen to declare.
 func firstCopy(_ integer: Int, bytes: [UInt8], size: Int, count: Int, lo: Int, hi: Int) -> Int {
     guard count > 1, integer < lo || integer > hi else { return integer }
     let bits = size / count, signed = lo < 0

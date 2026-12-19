@@ -159,6 +159,8 @@ func runSelfTest() -> Never {
     expect(first(1319, 2, size: 16, hi: 2624) == 1319, "usage range X..Y: an X of 1319 is one field, not copies")
     expect(first(4095, 2, size: 12, hi: 4095) == 4095, "usage range, 12 bits: 4095 stays 4095")
     expect(first(4096, 2, size: 16, hi: 4095) == 4096, "usage range: a value just past the maximum is not split")
+    expect(first(0x01FF, 2, size: 16, hi: 200) == 0x01FF, "a first copy out of range is not used")
+    expect(first(0x540540, 3, size: 24, lo: -1, hi: 4095) == 0x540540, "a signed range a 12-bit copy cannot hold is not unpacked")
     expect(first(0x0A400A40, 4, size: 32, hi: 0x7FFFFFFF) == 0x0A400A40, "a value in range never changes")
     expect(first(5, 4, size: 32, lo: 10, hi: 0) == 5, "a range with minimum above maximum is left alone")
     expect(first(1319, 2, size: 16, count: 1, hi: 1000) == 1319, "Report Count 1: the value as macOS gives it")
