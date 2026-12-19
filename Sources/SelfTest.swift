@@ -95,6 +95,44 @@ func runSelfTest() -> Never {
     expect(holdAction(leftButton: false, ring: true) == .ring, "with one-finger scroll a hold shows the ring")
     expect(holdAction(leftButton: false, ring: false) == .rightClick, "otherwise a hold right-clicks at once")
 
+    // Two fingers: spread and centre travel decide between pinch and scroll.
+    expect(twoFingerKind(spread: 22, centre: 11, zoom: true) == .zoom, "one finger still, the other moving: pinch")
+    expect(twoFingerKind(spread: 9, centre: 4, zoom: true) == .undecided, "too little movement to tell")
+    expect(twoFingerKind(spread: 3, centre: 12, zoom: true) == .scroll, "centre moved, spread kept: scroll")
+    expect(twoFingerKind(spread: 22, centre: 11, zoom: false) == .scroll, "zoom off: the centre moving scrolls")
+    // The same on tracks, one report per step, fingers starting 120 pt apart side by side; 3 pt per report
+    // is a slow move at 90 Hz. Returns the kind and the report it was decided on.
+    func twoFingers(zoom: Bool = true, reports: Int = 30, _ at: (Double) -> (CGPoint, CGPoint)) -> (Two, Int) {
+        func centre(_ f: (CGPoint, CGPoint)) -> CGPoint { CGPoint(x: (f.0.x + f.1.x) / 2, y: (f.0.y + f.1.y) / 2) }
+        let f0 = at(0)
+        unconfirmedMove = false
+        for i in 1...reports {
+            let f = at(Double(i))
+            let kind = confirmedTwoFingerKind(spread: abs(dist(f.0, f.1) - dist(f0.0, f0.1)), centre: dist(centre(f), centre(f0)), zoom: zoom)
+            if kind != .undecided { return (kind, i) }
+        }
+        return (.undecided, reports)
+    }
+    func fingers(_ ax: Double, _ ay: Double, _ bx: Double, _ by: Double) -> (CGPoint, CGPoint) {
+        (CGPoint(x: 500 + ax, y: 400 + ay), CGPoint(x: 620 + bx, y: 400 + by))
+    }
+    let pinchOut = twoFingers { i in fingers(0, 0, 3 * i, 0) }
+    expect(pinchOut.0 == .zoom && pinchOut.1 < 7, "one-finger pinch out zooms before its centre passes moveTol: \(pinchOut)")
+    expect(twoFingers { i in fingers(0, 0, -2.6 * i, 1.5 * i) }.0 == .zoom, "one-finger pinch in, at 30° to the fingers' line")
+    expect(twoFingers { i in fingers(2 * i, 0, -2 * i, 0) }.0 == .zoom, "two-finger pinch in")
+    expect(twoFingers(zoom: false) { i in fingers(0, 0, 3 * i, 0) } == (.scroll, 7), "zoom off: a pinch scrolls")
+    // A scroll starts on the first report its centre passes moveTol (the 4th at 3 pt per report), as before.
+    expect(twoFingers { i in fingers(0, 3 * i, 0, 3 * i) } == (.scroll, 4), "two-finger scroll down")
+    expect(twoFingers { i in fingers(3 * i, 0, 3 * i, 0) } == (.scroll, 4), "two-finger scroll along the fingers' line")
+    expect(twoFingers { i in fingers(0, 3 * i, 0.6 * i, 3 * i) } == (.scroll, 4), "scroll with the spread changing slightly")
+    expect(twoFingers { i in fingers(0, 3 * i, i.truncatingRemainder(dividingBy: 2) * 3 - 1.5, 3 * i) } == (.scroll, 4), "scroll with jitter")
+    expect(twoFingers { i in fingers(3 * i, 0, 3 * max(i - 1, 0), 0) } == (.scroll, 4), "scroll with one finger a report behind")
+    expect(twoFingers(reports: 5) { i in fingers(0, -3 * i, 0, 3 * i) }.0 == .undecided, "a slight twist decides nothing")
+    // A two-finger tap: still, then one finger's lift-off jump on its last report.
+    for jump in [15.0, 22.0] {
+        expect(twoFingers(reports: 6) { i in fingers(0, 0, i == 6 ? jump : 0, 0) }.0 == .undecided, "two-finger tap with a \(Int(jump)) pt lift-off jump")
+    }
+
     // Report layouts against their recorded samples.
     for k in knownControllers {
         guard let raw = k.raw else { continue }

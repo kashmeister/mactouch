@@ -17,7 +17,7 @@ enum Mode {
 }
 
 let heldRightClickSecs = 0.5   // one-finger scroll: holding still this long after the hold right-clicks
-let moveTol = 10.0, tapMaxSecs = 0.35, dblDist = 60.0, followTol = 20.0, pinchTol = 25.0, zoomKeyStep = log(1.25)
+let moveTol = 10.0, tapMaxSecs = 0.35, dblDist = 60.0, followTol = 20.0, zoomKeyStep = log(1.25)
 // A touch-down this soon after a tap, and this close to it, continues it: a double or triple tap, or,
 // if it moves, a double- or triple-click drag (select by word or by line). Fingers land less precisely
 // and come back more slowly than a mouse button, so the window is 0.75 s, or the system's double-click
@@ -120,6 +120,7 @@ func declareUserActivity() {
 
 func endGesture() {   // release anything held, e.g. when pausing or the controller goes away
     if case .dragging = mode { post(.leftMouseUp, shifted(lastPt), clickState: dragClicks) }
+    if case .two(let c, _, .zoom) = mode, zoomHere == "gesture" { magnify(0, phase: 4, at: c) }   // never left mid-zoom
     mode = .idle
     endScroll(); stopMomentum()
     holdRing.hide()
@@ -374,6 +375,24 @@ func pinch(_ d: Double, at c: CGPoint) {
     }
 }
 
+/// Two fingers' moves since they landed decide what they do: a pinch changes their spread more than
+/// it moves their centre, a scroll moves the centre with little change of spread. Most pinches hold one
+/// finger still and move the other, which changes the spread twice as much as it moves the centre, so
+/// the two are compared as soon as either passes moveTol; a separate, larger threshold for the spread
+/// let the centre pass moveTol first and made such pinches scroll.
+func twoFingerKind(spread dd: Double, centre dc: Double, zoom: Bool) -> Two {
+    if zoom && dd > moveTol && dd > dc { return .zoom }
+    return dc > moveTol ? .scroll : .undecided
+}
+
+/// As a finger lifts, its last report often jumps, which would make a two-finger tap a pinch: a pinch
+/// counts only once the next report agrees (see confirmedMove). A scroll starts at once, as before.
+func confirmedTwoFingerKind(spread dd: Double, centre dc: Double, zoom: Bool) -> Two {
+    let kind = twoFingerKind(spread: dd, centre: dc, zoom: zoom)
+    let confirmed = confirmedMove(kind == .zoom)
+    return kind == .zoom && !confirmed ? .undecided : kind
+}
+
 // MARK: gesture recognition, run once per HID report
 
 func commit() {
@@ -520,15 +539,18 @@ func commit() {
         case .two(let last, let t0, var kind):
             if n == lastN {   // finger count changed -> re-anchor instead of jumping
                 if case .undecided = kind {
-                    let dd = abs(d - pinchStart), dc = dist(c, twoStart)
-                    if cfg.zoom != "off" && dd > pinchTol && dd > dc {
-                        kind = .zoom; pinchLast = d; zoomKeyAcc = 0
+                    let dd = abs(d - pinchStart), dc = dist(c, twoStart), moved = "spread \(Int(dd)) pt, centre \(Int(dc)) pt"
+                    switch confirmedTwoFingerKind(spread: dd, centre: dc, zoom: cfg.zoom != "off") {
+                    case .zoom:
+                        // From the spread at touch-down, so the travel before the pinch was recognised counts.
+                        kind = .zoom; pinchLast = pinchStart; zoomKeyAcc = 0
                         let app = windowAt(c)?.owner ?? ""
                         zoomHere = cfg.zoomKeyApps.contains(app) ? "keys" : cfg.zoom
                         if zoomHere == "gesture" { magnify(0, phase: 1, at: c) }
-                        log("zoom start (\(zoomHere)) in \(app)")
-                    } else if dc > moveTol {
-                        kind = .scroll; scrollSamples = []; beginScroll(); log("scroll start (\(n) fingers)")
+                        log("zoom start (\(zoomHere)) in \(app), \(moved)")
+                    case .scroll:
+                        kind = .scroll; scrollSamples = []; beginScroll(); log("scroll start (\(n) fingers), \(moved)")
+                    case .undecided: break
                     }
                 }
                 switch kind {
@@ -537,11 +559,12 @@ func commit() {
                 case .undecided: break
                 }
             } else if case .zoom = kind { pinchLast = d }
+            else if case .undecided = kind { twoStart = c; pinchStart = d; unconfirmedMove = false }   // as at touch-down
             mode = .two(c, t0, kind)
         case .done: break
         default:
             if case .dragging = mode { post(.leftMouseUp, shifted(lastPt)) }
-            twoStart = c; pinchStart = d; pinchLast = 0; accX = 0; accY = 0
+            twoStart = c; pinchStart = d; pinchLast = 0; accX = 0; accY = 0; unconfirmedMove = false
             post(.mouseMoved, c)
             mode = .two(c, now(), .undecided)
         }
