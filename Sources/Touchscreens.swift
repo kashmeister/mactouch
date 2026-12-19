@@ -335,14 +335,33 @@ func pruneDeadServices() {
     }
 }
 
+/// The first copy of a field declared with Report Count > 1 under one usage. The ELAN 04f3:5512 sends
+/// X and Y twice each that way, and macOS hands over all copies as one value, which read as an integer
+/// is far out of range and puts every touch in a corner. Copies are packed from the lowest bit up.
+/// macOS gives such a field's Report Size as either one copy's bits or all of them, so the width of a
+/// copy is told from the value's length. Anything it cannot read is left as the integer macOS gave.
+func firstCopy(_ integer: Int, bytes: [UInt8], size: Int, count: Int, signed: Bool) -> Int {
+    guard count > 1, size > 0 else { return integer }
+    let bits = size * count <= bytes.count * 8 ? size : size / count
+    guard (1...63).contains(bits), bits <= bytes.count * 8 else { return integer }
+    let mask: UInt64 = (1 << UInt64(bits)) - 1
+    var raw = bytes.prefix((bits + 7) / 8).enumerated().reduce(UInt64(0)) { $0 | UInt64($1.element) << (8 * UInt64($1.offset)) } & mask
+    if signed, raw >> UInt64(bits - 1) & 1 == 1 { raw |= ~mask }   // negative: extend the sign
+    return Int(truncatingIfNeeded: raw)
+}
+
 let valueCB: IOHIDValueCallback = { _, _, _, value in
     let e = IOHIDValueGetElement(value)
     guard let t = devices[ObjectIdentifier(IOHIDElementGetDevice(e))], t.kind != .notTouch else { return }
-    let page = IOHIDElementGetUsagePage(e), usage = IOHIDElementGetUsage(e), v = IOHIDValueGetIntegerValue(value)
+    let page = IOHIDElementGetUsagePage(e), usage = IOHIDElementGetUsage(e)
+    let n = IOHIDValueGetIntegerValue(value), count = Int(IOHIDElementGetReportCount(e))
+    let v = count > 1 ? firstCopy(n, bytes: [UInt8](UnsafeBufferPointer(start: IOHIDValueGetBytePtr(value), count: IOHIDValueGetLength(value))),
+                                  size: Int(IOHIDElementGetReportSize(e)), count: count, signed: IOHIDElementGetLogicalMin(e) < 0) : n
     let parent = IOHIDElementGetParent(e)
     if logValues {
         let p = parent.map { "\(hex(IOHIDElementGetUsagePage($0)))/\(hex(IOHIDElementGetUsage($0)))#\(IOHIDElementGetCookie($0))" } ?? "-"
-        log("\(t.name) rid=\(IOHIDElementGetReportID(e)) page=\(hex(page)) usage=\(hex(usage)) v=\(v) parent=\(p)")
+        let packed = count > 1 ? " (first of \(count) copies in \(n), report size \(IOHIDElementGetReportSize(e)))" : ""
+        log("\(t.name) rid=\(IOHIDElementGetReportID(e)) page=\(hex(page)) usage=\(hex(usage)) v=\(v)\(packed) parent=\(p)")
     }
     t.lastReport = now()
     guard t.driven else { return }
