@@ -2,8 +2,9 @@
 // touchscreen driver of its own. Three kinds are handled, told apart when they attach: HID multi-touch
 // digitizers (e.g. the ILITEK controller in Wisecoco displays, USB 222a:0001), single-touch screens that
 // macOS drives as an absolute mouse (e.g. the CX158 in mouse mode, 0416:c169), and multi-touch
-// interfaces macOS attaches no driver to, read directly over USB (the CX158 in digitizer mode,
-// eeef:2828). Each touchscreen keeps a profile: its display, calibration and screen settings.
+// interfaces macOS attaches no driver to, read directly over USB (the CX158 and CX156A in digitizer
+// mode, eeef:2828 and 0416:c168). Each touchscreen keeps a profile: its display, calibration and
+// screen settings.
 // Runs as a menu bar app; settings live in the defaults domain local.mactouch.
 //
 // Gestures
