@@ -6,7 +6,8 @@ tap, drag, right click, one- and two-finger scrolling with momentum, pinch to zo
 swipes, with a built-in calibration wizard. It detects what kind of touch screen is connected, pairs
 each one with its display once, and remembers its settings. Known to work with ILITEK multi-touch
 controllers (such as the Wisecoco bar display), the CX158 portable monitor (sold as the UPERFECT
-14" OLED 3K) and the CX156A portable monitor, and with any USB touch screen that follows the Windows HID standard.
+14" OLED 3K) and the CX156A portable monitor, and with any USB touch screen that follows the Windows
+HID standard.
 
 ```sh
 brew install kashmeister/tap/mactouch
@@ -61,12 +62,13 @@ events with CGEvent:
 - **Interfaces without a driver** are opened directly with IOUSBHost, which needs no driver or
   entitlement for an interface nobody has claimed, and their reports are decoded with the layout
   listed for the controller in `Sources/KnownDevices.swift`. For a controller that changes mode once
-  macOS's HID driver reads it, like the CX158 and the CX156A, MacTouch also takes the whole USB device from macOS
-  the moment it appears and configures it without interface drivers, so that driver never gets to it.
-  It sets the device's configuration again, and unconfigures it first only if that is refused (the
-  CX156A refuses a configuration set right after unconfiguring). For the CX158: report ID 1, ten
-  5-byte contact slots (finger-down bit, contact ID, X 0–32767, Y 0–20479) and the contact count.
-  The CX156A uses the same layout with X 0–1920 and Y 0–1080.
+  macOS's HID driver reads it, like the CX158 and the CX156A, MacTouch also takes the whole USB device
+  from macOS the moment it appears and configures it without interface drivers, so that driver never
+  gets to it. Setting the configuration again removes any drivers already on the interfaces; only if
+  the controller refuses that does MacTouch unconfigure it and try once more (the CX156A refuses a
+  configuration right after being unconfigured). For the CX158: report ID 1, ten 5-byte contact
+  slots (finger-down bit, contact ID, X 0–32767, Y 0–20479) and the contact count. The CX156A uses
+  the same layout with X 0–1920 and Y 0–1080.
 
 Only one screen drives the gestures at a time: the one whose touch starts while nothing else is
 touched.
