@@ -251,8 +251,12 @@ func configureMatching() {
                                      [kIOHIDDeviceUsagePageKey: 0x01, kIOHIDDeviceUsageKey: 0x02],   // mouse
                                      [kIOHIDDeviceUsagePageKey: 0x01, kIOHIDDeviceUsageKey: 0x01],   // pointer
                                      [kIOHIDVendorIDKey: cfg.vid]]
-    for p in screens.values {   // a raw interface's vendor would only match its other (keyboard) interfaces
-        if let v = p["vid"] as? Int, !rawInterfaces.contains(where: { $0.id.vid == v }) { matching.append([kIOHIDVendorIDKey: v]) }
+    // A raw interface's own profile is left out: its vendor would only match its other (keyboard)
+    // interfaces. A mouse mode of the same vendor (the CX158's 0416:c169 beside the CX156A's 0416:c168)
+    // still matches by vendor.
+    for p in screens.values {
+        guard let v = p["vid"] as? Int, !rawInterfaces.contains(where: { $0.id == USBID(v, p["pid"] as? Int ?? 0) }) else { continue }
+        matching.append([kIOHIDVendorIDKey: v])
     }
     IOHIDManagerSetDeviceMatchingMultiple(mgr, matching as CFArray)
 }
