@@ -118,7 +118,9 @@ momentum carries on there after the pointer has gone back. Moving the mouse duri
 pointer where it is, and on a Mac used by touch alone (no mouse or trackpad has moved the pointer
 since MacTouch started) it stays at the last touch. Hover effects end when the pointer leaves: a
 menu on a web page that opens on hover closes again. Turn it off under **Return Pointer After
-Touch** in the menu.
+Touch** in the menu. A drag that begins as the pointer arrives from another display presses the
+button only 150 ms after the pointer got there, as a mouse would: window drags pressed sooner often
+left the window where it was. The window then catches up with the finger.
 
 A tap clicks on lift, where the finger rested (the median of its positions), so a hold can still
 become a right click. As a finger lifts, many panels report one last position 10 pt or more away;

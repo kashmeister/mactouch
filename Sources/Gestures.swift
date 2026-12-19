@@ -105,10 +105,17 @@ func rightClick(_ p: CGPoint, _ why: String) {
     log("right click (\(why)) at \(Int(p.x)),\(Int(p.y))")
 }
 
+/// Starts a drag, unless the pointer has only just come from another display (see pointerSettled):
+/// then the caller stays as it is and tries again on the next report. The drag still starts where the
+/// finger landed, so the window catches up with the finger.
 func startDrag(_ from: CGPoint, _ to: CGPoint, clicks n: Int64 = 1) {
+    let since = pointerArrivedAt.map { now() - $0 }
+    guard pointerSettled(since: since) else { return }
     dragClicks = n; lastTapTime = 0   // a tap after this drag starts afresh
+    post(.mouseMoved, from)   // the press point, again, now that the display has taken the pointer
     post(.leftMouseDown, from, clickState: n); post(.leftMouseDragged, to, clickState: n)
-    mode = .dragging; log("drag start\(n > 1 ? " (\(n == 2 ? "double" : "triple")-tap drag: select)" : "") at \(Int(from.x)),\(Int(from.y))")
+    let jumped = since.map { ", \(Int($0 * 1000)) ms after the pointer came from another display" } ?? ""
+    mode = .dragging; log("drag start\(n > 1 ? " (\(n == 2 ? "double" : "triple")-tap drag: select)" : "") at \(Int(from.x)),\(Int(from.y))\(jumped)")
 }
 
 // What a one-finger hold does once the long-press time has passed: press the left button (Hold Left
@@ -154,13 +161,25 @@ func endGesture() {   // release anything held, e.g. when pausing or the control
 var pointerHome: CGPoint?, handMovedPointer = false, returnSeq = 0
 let returnDelay = 0.05
 
+// A touch on a display the pointer is not on moves it there in one jump, and with the pointer returned
+// after every touch, that is every touch. On a CX158 left of a MacBook, a window drag that pressed
+// the button right after the jump often did not move the window, while with the pointer left on the
+// touchscreen beforehand drags were reliable. A mouse never presses that soon after reaching another
+// display: the display takes the pointer (its menu bar and Space become active) first. So a drag's
+// press waits until pointerSettle after the jump; the drag then starts where the finger landed and the
+// window catches up. Taps are not held back: clicks after the jump worked.
+var pointerArrivedAt: Double?   // time of this touch's jump from another display, nil if none
+let pointerSettle = 0.15
+func pointerSettled(since: Double?) -> Bool { since.map { $0 >= pointerSettle } ?? true }
+
 func touchTakesPointer() {   // touch-down
     returnSeq += 1   // a touch before the last one's return keeps its home
+    let at = CGEvent(source: nil)?.location
+    let fromAfar = at.map { !CGDisplayBounds(targetDisplay()).contains($0) } ?? false
+    pointerArrivedAt = fromAfar ? now() : nil
     guard cfg.returnPointer, handMovedPointer else { pointerHome = nil; return }
     // A pointer already on the touched display was put there to be used with it: it stays with the touch.
-    if pointerHome == nil, let at = CGEvent(source: nil)?.location, !CGDisplayBounds(targetDisplay()).contains(at) {
-        pointerHome = at
-    }
+    if pointerHome == nil, fromAfar { pointerHome = at }
 }
 
 func returnPointer(after delay: Double = returnDelay) {

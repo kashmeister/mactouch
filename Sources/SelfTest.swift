@@ -92,6 +92,12 @@ func runSelfTest() -> Never {
            "elsewhere a double tap is a double click (on a title bar: zoom)")
     expect(pressClickCount(previous: 3, nearButtons: false, lastNearButtons: false, continues: true) == 3, "a fourth tap stays a triple click")
     expect(pressClickCount(previous: 2, nearButtons: false, lastNearButtons: false, continues: false) == 1, "a touch that does not continue the last tap")
+    // A drag presses at once when the pointer was already on the touched display; after a jump from
+    // another display, only once the display has had pointerSettle to take it.
+    expect(pointerSettled(since: nil), "pointer already on the touched display: the drag starts at once")
+    expect(!pointerSettled(since: 0.02), "a drag 20 ms after the pointer came from another display waits")
+    expect(!pointerSettled(since: 0.1), "100 ms after the jump it still waits")
+    expect(pointerSettled(since: 0.15) && pointerSettled(since: 0.6), "from 150 ms after the jump it starts")
     // A finger rolling 15 pt in a title bar does not move the window; elsewhere 15 pt is a move.
     expect(pressMoveTol(clicks: 1, titlebar: true) > 15, "a title bar press may wobble 15 pt")
     expect(pressMoveTol(clicks: 1, titlebar: false) < 15, "elsewhere a 15 pt move drags or scrolls")
