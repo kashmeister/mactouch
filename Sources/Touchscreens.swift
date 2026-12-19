@@ -187,20 +187,27 @@ func enableMultiTouchMode(_ t: TouchDevice) {
 
 /// Reading the feature is all some controllers wait for: the Hotlotus 0712:0010 (UPERFECT portable
 /// displays) sends only mouse reports until the host asks how many contacts it has, as Windows and
-/// Linux do when a digitizer attaches. A read sets nothing on the device; a controller that refuses
-/// it is logged and used as before.
+/// Linux do when a digitizer attaches. Each report that declares it (a pen beside the touch screen
+/// can add a second) is read once. A read sets nothing on the device; a controller that refuses it
+/// is logged and used as before.
 func readContactCountMaximum(_ t: TouchDevice, _ d: IOHIDDevice, _ els: [IOHIDElement]) {
-    guard let e = els.first(where: {
-        IOHIDElementGetType($0) == kIOHIDElementTypeFeature && IOHIDElementGetUsagePage($0) == 0x0D && IOHIDElementGetUsage($0) == 0x55
-    }) else { return }
-    let id = IOHIDElementGetReportID(e)
-    let size = (IOHIDDeviceGetProperty(d, kIOHIDMaxFeatureReportSizeKey as CFString) as? NSNumber)?.intValue ?? 0
-    var report = [UInt8](repeating: 0, count: max(size, 64)), n = report.count
-    let r = IOHIDDeviceGetReport(d, kIOHIDReportTypeFeature, CFIndex(id), &report, &n)
-    log("\(t.label): read feature report \(id) (contact count maximum)" + (r == kIOReturnSuccess
-        ? ": " + report.prefix(min(n, 16)).map { String(format: "%02x", $0) }.joined(separator: " ")
-        : " failed (\(hex(UInt32(bitPattern: r))))"))
+    let features = els.filter { IOHIDElementGetType($0) == kIOHIDElementTypeFeature }
+    let ids = Set(features.filter { IOHIDElementGetUsagePage($0) == 0x0D && IOHIDElementGetUsage($0) == 0x55 }.map(IOHIDElementGetReportID))
+    for id in ids.sorted() {
+        let bits = features.filter { IOHIDElementGetReportID($0) == id }
+            .reduce(0) { $0 + Int(IOHIDElementGetReportSize($1)) * Int(IOHIDElementGetReportCount($1)) }
+        var report = [UInt8](repeating: 0, count: featureReportLength(id: id, bits: bits)), n = report.count
+        let r = IOHIDDeviceGetReport(d, kIOHIDReportTypeFeature, CFIndex(id), &report, &n)
+        log("\(t.label): read feature report \(id) (contact count maximum)" + (r == kIOReturnSuccess
+            ? ": " + hexBytes(report.prefix(min(n, 16)))
+            : " failed (\(hex(UInt32(bitPattern: r)))); using the screen as before"))
+    }
 }
+
+/// How many bytes to ask for in a GET_REPORT of a feature report: its fields' bits in whole bytes,
+/// plus the report ID byte when it has an ID; 64 when the descriptor gives no size. A device answers
+/// a longer request with its shorter report, so a field counted twice does no harm.
+func featureReportLength(id: UInt32, bits: Int) -> Int { bits > 0 ? (bits + 7) / 8 + (id != 0 ? 1 : 0) : 64 }
 
 /// Matches each device to its profile's display (if connected) and takes or releases single-touch
 /// screens accordingly. Runs every 2 s and on display changes: a display can arrive after its

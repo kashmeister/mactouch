@@ -6,6 +6,8 @@ let stamp: DateFormatter = { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd
 func log(_ s: String) { print(stamp.string(from: Date()) + " " + s) }
 func fail(_ s: String) -> Never { FileHandle.standardError.write((s + "\n").data(using: .utf8)!); exit(2) }
 func hex(_ v: UInt32) -> String { "0x" + String(v, radix: 16) }
+/// Bytes as two-digit hex separated by spaces, as captures and raw reports are logged.
+func hexBytes<S: Sequence>(_ b: S) -> String where S.Element == UInt8 { b.map { String(format: "%02x", $0) }.joined(separator: " ") }
 func now() -> Double { ProcessInfo.processInfo.systemUptime }
 func dist(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, a.y - b.y) }
 /// Per-axis median: where a touch rested, unmoved by a stray report as the finger lands or lifts.

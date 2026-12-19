@@ -3,8 +3,9 @@ import Foundation
 
 // MARK: --self-test
 
-/// Checks the parts that need no hardware: the panel-to-display transforms, the calibration rewrite
-/// and every known controller's report layout against its recorded samples. Exits 0 if all pass.
+/// Checks the parts that need no hardware: the panel-to-display transforms, the calibration rewrite,
+/// feature report lengths and every known controller's report layout against its recorded samples.
+/// Exits 0 if all pass.
 func runSelfTest() -> Never {
     var checks = 0, failures = 0
     func expect(_ ok: Bool, _ what: @autoclosure () -> String) {
@@ -74,6 +75,11 @@ func runSelfTest() -> Never {
     expect(isContactCollection(page: 0x01, usage: 0x42, on: quanta), "Quanta 0408:3000: its 0x01/0x42 collection holds its second contact")
     expect(!isContactCollection(page: 0x01, usage: 0x42, on: other), "a 0x01/0x42 collection is no contact on other controllers")
     expect(!isContactCollection(page: 0x0D, usage: 0x04, on: quanta), "Quanta 0408:3000: its Touch Screen collection is no contact")
+
+    // Feature report lengths: whole bytes, an ID byte only with an ID, 64 when the size is unknown.
+    for (id, bits, want) in [(2, 8, 2), (0, 8, 1), (3, 2048, 257), (1, 12, 3), (0, 13, 2), (0, 0, 64), (5, 0, 64)] as [(UInt32, Int, Int)] {
+        expect(featureReportLength(id: id, bits: bits) == want, "feature report \(id) of \(bits) bits: \(featureReportLength(id: id, bits: bits)) bytes, expected \(want)")
+    }
 
     // Report layouts against their recorded samples.
     for k in knownControllers {

@@ -111,7 +111,7 @@ final class RawDigitizer {
     }
 
     private func report(_ r: [UInt8]) {
-        if logValues { log("\(label) report " + r.map { String(format: "%02x", $0) }.joined(separator: " ")) }
+        if logValues { log("\(label) report " + hexBytes(r)) }
         guard let t = device, let contacts = interface.layout.contacts(in: r) else { return }
         t.slots = contacts.mapValues { Slot(tip: true, x: Axis(v: $0.x), y: Axis(v: $0.y)) }
         t.lastReport = now(); t.touching = !contacts.isEmpty

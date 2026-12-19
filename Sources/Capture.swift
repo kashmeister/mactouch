@@ -23,7 +23,6 @@ func captureTarget(_ args: [String]) -> (USBID, Int)? {
 }
 
 func runCapture(_ id: USBID, interface n: Int, seconds: Double) -> Never {
-    func hexs<S: Sequence>(_ b: S) -> String where S.Element == UInt8 { b.map { String(format: "%02x", $0) }.joined(separator: " ") }
     var it: io_iterator_t = 0, service: io_service_t = 0
     IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &it)
     while case let s = IOIteratorNext(it), s != 0 { if usbID(s) == id && service == 0 { service = s } else { IOObjectRelease(s) } }
@@ -35,7 +34,7 @@ func runCapture(_ id: USBID, interface n: Int, seconds: Double) -> Never {
     catch { fail("could not take \(id) from macOS: \(error.localizedDescription) (is the MacTouch app running?)") }
     guard let cfg = dev.configurationDescriptor else { fail("\(id) has no configuration") }
     let desc = [UInt8](UnsafeRawBufferPointer(start: UnsafeRawPointer(cfg), count: Int(cfg.pointee.wTotalLength)))
-    print("device \(id) \(usbString(service, "kUSBProductString")), configuration descriptor (\(desc.count) bytes):\n  \(hexs(desc))")
+    print("device \(id) \(usbString(service, "kUSBProductString")), configuration descriptor (\(desc.count) bytes):\n  \(hexBytes(desc))")
     var k = 0, current = -1, inEP: UInt8 = 0, packet = 64, reportLength = 0
     while k + 1 < desc.count, desc[k] > 0 {
         let len = Int(desc[k]), type = desc[k + 1]
@@ -81,7 +80,7 @@ func runCapture(_ id: USBID, interface n: Int, seconds: Double) -> Never {
         if (try? iface.__send(req, data: buf, bytesTransferred: &got, completionTimeout: 1)) != nil {
             let file = "report-descriptor-\(id.description.replacingOccurrences(of: ":", with: "-"))-if\(n).bin"
             try? (buf as Data).prefix(got).write(to: URL(fileURLWithPath: file))
-            print("report descriptor (\(got) bytes), saved to \(file):\n  \(hexs((buf as Data).prefix(got)))")
+            print("report descriptor (\(got) bytes), saved to \(file):\n  \(hexBytes((buf as Data).prefix(got)))")
         } else {
             print("report descriptor: the controller refused the request (common for interfaces macOS has no driver for)")
         }
@@ -100,7 +99,7 @@ func runCapture(_ id: USBID, interface n: Int, seconds: Double) -> Never {
             if r == last { repeats += 1 } else {
                 if repeats > 0 { print("        (same report \(repeats) more times)") }
                 repeats = 0; last = r
-                var line = String(format: "%7.3f  %2d bytes  ", now() - start, r.count) + hexs(r)
+                var line = String(format: "%7.3f  %2d bytes  ", now() - start, r.count) + hexBytes(r)
                 if let contacts = layout?.contacts(in: r) {
                     line += "\n         contacts: " + (contacts.isEmpty ? "none" : contacts.sorted { $0.key < $1.key }
                         .map { String(format: "%d at %.3f,%.3f", $0.key, $0.value.x, $0.value.y) }.joined(separator: "  "))
