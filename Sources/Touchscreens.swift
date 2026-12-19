@@ -198,11 +198,12 @@ func stoppedIgnoring(profile id: String) {
 /// is logged and used as before.
 func readContactCountMaximum(_ t: TouchDevice, _ d: IOHIDDevice, _ els: [IOHIDElement]) {
     let features = els.filter { IOHIDElementGetType($0) == kIOHIDElementTypeFeature }
+    let largest = (IOHIDDeviceGetProperty(d, kIOHIDMaxFeatureReportSizeKey as CFString) as? NSNumber)?.intValue ?? 0
     let ids = Set(features.filter { IOHIDElementGetUsagePage($0) == 0x0D && IOHIDElementGetUsage($0) == 0x55 }.map(IOHIDElementGetReportID))
     for id in ids.sorted() {
         let bits = features.filter { IOHIDElementGetReportID($0) == id }
             .reduce(0) { $0 + Int(IOHIDElementGetReportSize($1)) * Int(IOHIDElementGetReportCount($1)) }
-        var report = [UInt8](repeating: 0, count: featureReportLength(id: id, bits: bits)), n = report.count
+        var report = [UInt8](repeating: 0, count: featureReportLength(id: id, bits: bits, largest: largest)), n = report.count
         let r = IOHIDDeviceGetReport(d, kIOHIDReportTypeFeature, CFIndex(id), &report, &n)
         log("\(t.label): read feature report \(id) (contact count maximum)" + (r == kIOReturnSuccess
             ? ": " + hexBytes(report.prefix(min(n, 16)))
@@ -210,10 +211,15 @@ func readContactCountMaximum(_ t: TouchDevice, _ d: IOHIDDevice, _ els: [IOHIDEl
     }
 }
 
-/// How many bytes to ask for in a GET_REPORT of a feature report: its fields' bits in whole bytes,
-/// plus the report ID byte when it has an ID; 64 when the descriptor gives no size. A device answers
-/// a longer request with its shorter report, so a field counted twice does no harm.
-func featureReportLength(id: UInt32, bits: Int) -> Int { bits > 0 ? (bits + 7) / 8 + (id != 0 ? 1 : 0) : 64 }
+/// How many bytes to ask for in a GET_REPORT of a feature report: the device's largest feature report,
+/// or this report's fields in whole bytes (plus its ID byte) if that is more; 64 if neither is known.
+/// The fields only give a lower bound, as macOS lists no elements for padding and other constant
+/// fields. Too short a request can fail, while a device answers a longer one with its own report.
+func featureReportLength(id: UInt32, bits: Int, largest: Int) -> Int {
+    let fields = bits > 0 ? (bits + 7) / 8 + (id != 0 ? 1 : 0) : 0
+    let n = max(largest, fields)
+    return n > 0 ? n : 64
+}
 
 /// Matches each device to its profile's display (if connected) and takes or releases single-touch
 /// screens accordingly. Runs every 2 s and on display changes: a display can arrive after its
