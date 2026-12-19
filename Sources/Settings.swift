@@ -40,7 +40,7 @@ let options = [
     Option(flag: "--one-finger-scroll", key: "oneFingerScroll", kind: .bool, help: "one finger scrolls; hold, then move, drags"),
     Option(flag: "--hold", key: "hold", kind: .double, help: "long-press time in seconds (0.6)"),
     Option(flag: "--hold-left-button", key: "holdLeftButton", kind: .bool, help: "a long press holds the left button down until the lift, instead of right-clicking"),
-    Option(flag: "--smooth-gestures", key: "smoothGestures", kind: .bool, help: "scroll and zoom follow the fingers 12 ms behind at a steady rate, for screens that report out of step with the display (adds latency)"),
+    Option(flag: "--smooth-gestures", key: "smoothGestures", kind: .bool, help: "scroll and zoom follow the fingers a report interval behind (14 ms at 89 Hz) at a steady rate, for screens that report out of step with the display (adds that latency)"),
     Option(flag: "--two-finger-tap", key: "twoFingerTap", kind: .bool, help: "a two-finger tap right-clicks"),
     Option(flag: "--scroll-scale", key: "scrollScale", kind: .double, help: "scroll speed (1.0)"),
     Option(flag: "--momentum", key: "momentum", kind: .double, help: "after a scroll, speed kept per millisecond (0.998; 0 off)"),

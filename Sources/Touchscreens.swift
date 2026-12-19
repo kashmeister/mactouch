@@ -44,6 +44,7 @@ final class TouchDevice {
     var display: CGDirectDisplayID?   // its profile's display, while connected
     var slots: [Int: Slot] = [:]
     var lastReport = 0.0, touching = false
+    var reportTimes = ReportTimes()   // its report rate, for Smooth Scroll and Zoom
 
     init(_ d: IOHIDDevice) {
         func int(_ k: String) -> Int { (IOHIDDeviceGetProperty(d, k as CFString) as? NSNumber)?.intValue ?? 0 }

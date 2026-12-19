@@ -137,11 +137,14 @@ with the window they started in.
 
 Some panels report out of step with the display, such as the ELAN `04f3:5512` at about 89 Hz
 against a 60 or 120 Hz display: each report's move lands in whichever frame it falls in, so a scroll
-or zoom moves in uneven steps. **Smooth Scroll and Zoom** makes them follow the fingers 12 ms
-behind instead, at a steady 120 samples a second (or the display's refresh, if higher), interpolated
-between reports. It adds about 12 ms of latency (up to 20 ms with the sampling), so it is off by
-default: a screen that reports in step with its display gains nothing from it. The scroll's or
-zoom's full travel is still posted, caught up as the fingers lift, before any momentum.
+or zoom moves in uneven steps. **Smooth Scroll and Zoom** makes them follow the fingers a little
+behind instead, interpolated between reports and sampled a whole number of times per display frame,
+at least twice (240 times a second on a 60 or 120 Hz display). The delay is a quarter more than the
+screen's report interval, measured while you touch it: 14 ms at 89 Hz, 17 ms at 75 Hz, 21 ms at
+60 Hz (8 to 25 ms; 12 ms until it is known), plus up to 4 ms for the sampling. That latency is why
+it is off by default: a screen that reports in step with its display gains nothing from it. As the
+fingers lift, the scroll or zoom follows them to where they lifted over the next few samples, then
+ends (and a scroll's momentum starts).
 
 Two fingers zoom when their spread has changed more than their centre has moved, both counted from
 touch-down; otherwise moving them scrolls. Pinch posts the same magnify gesture event as a trackpad,
@@ -318,7 +321,7 @@ touch screen is missing; the first lines of the menu say which.
 | Long Press | Hold time, and what a hold does: Right Click, or Hold Left Button (left button down until the lift). Per screen |
 | Scroll Speed | Scroll speed |
 | Scroll Momentum | How a scroll carries on after the lift: Default (keeps 99.8% of its speed every millisecond), Shorter (99.5%), or Off |
-| Smooth Scroll and Zoom | Scrolls and zooms follow the fingers 12 ms behind at a steady rate, for screens that report out of step with the display, such as ~89 Hz panels. Adds about 12 ms of latency; off by default. Per screen; see [How it works](#how-it-works) |
+| Smooth Scroll and Zoom | Scrolls and zooms follow the fingers a report interval and a quarter behind (14 ms at 89 Hz), at a steady rate, for screens that report out of step with the display, such as ~89 Hz panels. Adds that much latency; off by default. Per screen; see [How it works](#how-it-works) |
 | Hold Ring Color | Colour of the hold cue ring |
 | Multi-Finger Swipes | Three or four fingers, four only, or off (multi-touch screens only) |
 | Resize Windows at Edges | Drags that start at a window edge resize it |
@@ -497,7 +500,7 @@ switches take `=false` to turn them off.
 | `--hold-left-button` | off | A long press holds the left button down until the lift, instead of right-clicking |
 | `--scroll-scale=`, `--invert-scroll` | `1.0`, off | Scroll speed and direction |
 | `--momentum=` | `0.998` | Share of a scroll's speed kept every millisecond after the lift (UIScrollView's normal rate); `0` turns momentum off |
-| `--smooth-gestures` | off | Scrolls and zooms follow the fingers 12 ms behind at a steady rate, for screens that report out of step with the display; adds about 12 ms of latency |
+| `--smooth-gestures` | off | Scrolls and zooms follow the fingers a report interval and a quarter behind (8 to 25 ms; 14 ms at 89 Hz) at a steady rate, for screens that report out of step with the display; adds that much latency |
 | `--zoom=` | `gesture` | Pinch as trackpad magnify (`gesture`), ⌘+/⌘− (`keys`) or `off` |
 | `--zoom-scale=` | `1.0` | Pinch sensitivity |
 | `--zoom-key-apps=` | none | Apps where pinch sends ⌘+/⌘− |
