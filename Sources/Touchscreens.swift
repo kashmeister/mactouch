@@ -155,9 +155,11 @@ func newProfile(for t: TouchDevice) -> String {
     var key = t.id.description, n = 2
     while screens[key] != nil { key = "\(t.id)-\(n)"; n += 1 }
     let known = knownController(for: t.id)
-    let display = siblingModes(of: t.id).lazy.compactMap { s in
-        screens.values.first { $0["vid"] as? Int == s.vid && $0["pid"] as? Int == s.pid }?["display"] as? String
-    }.first { !$0.isEmpty } ?? ""
+    // The display of a paired profile for another mode of the same controller, if there is one.
+    let siblings = Set(siblingModes(of: t.id))
+    let display = screens.values.lazy.filter { p in
+        siblings.contains(USBID(p["vid"] as? Int ?? 0, p["pid"] as? Int ?? 0)) && !(p["display"] as? String ?? "").isEmpty
+    }.first?["display"] as? String ?? ""
     let name = known == nil ? t.name : "\(t.name) (\(t.kind == .singleTouch ? "mouse mode" : "digitizer mode"))"
     setProfile(key, ["name": name, "mode": ScreenMode.auto.rawValue, "vid": t.id.vid, "pid": t.id.pid, "serial": t.serial,
                      "display": display, "oneFingerScroll": t.kind == .singleTouch])   // one finger is all it has to scroll with
