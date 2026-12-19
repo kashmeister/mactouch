@@ -144,11 +144,20 @@ KnownController(name: "Example 15.6\" touch monitor",
 ```
 
 - **`modes`** lists every USB ID the controller uses. A controller that switches between a mouse mode
-  and a multi-touch mode (like the CX158) gets one profile per mode, sharing the display paired with
-  the first.
+  and a multi-touch mode (like the CX158) gets one profile per mode; a new one takes the display
+  already paired with any of the others. Two controllers may share a mode (the CX158 and the CX156A
+  both use `0416:c169` for mouse mode); list it in both.
 - **`takeDevice: true`** (between `layout:` and `samples:`) makes MacTouch take the whole USB device from macOS the moment it appears and
   configure it without drivers for its interfaces. Set it only if the controller changes mode, or
-  stops reporting, once macOS's HID driver has read the interface. The CX158 needs it; most don't.
+  stops reporting, once macOS's HID driver has read the interface. The CX158 and the CX156A need it;
+  most don't. Such a controller may only show its digitizer mode for a few seconds after it
+  powers up, too short to run `--capture` by hand; the CX156A's switches about 5 s after macOS's
+  HID driver attaches. Its HID report descriptor can still be read from the IORegistry in that
+  window (`ioreg -r -c IOHIDDevice -l -w0`, the `ReportDescriptor` of the entry with its product
+  ID), and decoded to give the layout.
+- **`configureDirectly: true`** (after `takeDevice: true`) configures the taken device without
+  unconfiguring it first. Set it only if taking the device logs `took its USB device but could not
+  configure it`: the CX156A refuses a configuration right after being unconfigured.
 - **`samples`** are reports copied from your capture: the leading bytes as hex (the rest are taken as
   zeros), the report length, the contact count byte, and the contacts it holds as raw coordinates by
   contact ID. Include at least one finger, two fingers and a lift. `--self-test` decodes every sample.

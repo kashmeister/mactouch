@@ -156,8 +156,11 @@ func newProfile(for t: TouchDevice) -> String {
     var key = t.id.description, n = 2
     while screens[key] != nil { key = "\(t.id)-\(n)"; n += 1 }
     let known = knownController(for: t.id)
-    let sibling = known?.modes.first { $0 != t.id }
-    let display = sibling.flatMap { s in screens.values.first { $0["vid"] as? Int == s.vid && $0["pid"] as? Int == s.pid }?["display"] } ?? ""
+    // The display of a paired profile for another mode of the same controller, if there is one.
+    let siblings = Set(siblingModes(of: t.id))
+    let display = screens.values.lazy.filter { p in
+        siblings.contains(USBID(p["vid"] as? Int ?? 0, p["pid"] as? Int ?? 0)) && !(p["display"] as? String ?? "").isEmpty
+    }.first?["display"] as? String ?? ""
     let name = known == nil ? t.name : "\(t.name) (\(t.kind == .singleTouch ? "mouse mode" : "digitizer mode"))"
     setProfile(key, ["name": name, "mode": ScreenMode.auto.rawValue, "vid": t.id.vid, "pid": t.id.pid, "serial": t.serial,
                      "display": display, "oneFingerScroll": t.kind == .singleTouch])   // one finger is all it has to scroll with
@@ -289,8 +292,12 @@ func configureMatching() {
                                      [kIOHIDDeviceUsagePageKey: 0x01, kIOHIDDeviceUsageKey: 0x02],   // mouse
                                      [kIOHIDDeviceUsagePageKey: 0x01, kIOHIDDeviceUsageKey: 0x01],   // pointer
                                      [kIOHIDVendorIDKey: cfg.vid]]
-    for p in screens.values {   // a raw interface's vendor would only match its other (keyboard) interfaces
-        if let v = p["vid"] as? Int, !rawInterfaces.contains(where: { $0.id.vid == v }) { matching.append([kIOHIDVendorIDKey: v]) }
+    // A raw interface's own profile is left out: its vendor would only match its other (keyboard)
+    // interfaces. A mouse mode of the same vendor (the CX158's 0416:c169 beside the CX156A's 0416:c168)
+    // still matches by vendor.
+    for p in screens.values {
+        guard let v = p["vid"] as? Int, !rawInterfaces.contains(where: { $0.id == USBID(v, p["pid"] as? Int ?? 0) }) else { continue }
+        matching.append([kIOHIDVendorIDKey: v])
     }
     IOHIDManagerSetDeviceMatchingMultiple(mgr, matching as CFArray)
 }

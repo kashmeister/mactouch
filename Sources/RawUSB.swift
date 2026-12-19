@@ -142,6 +142,24 @@ func readRawInterface(_ s: io_service_t, _ i: RawInterface) {
 let rawQueue = DispatchQueue(label: "local.mactouch.rawusb")
 var takenDevices: [IOUSBHostDevice] = []
 
+/// Configures a taken device without matching drivers to its interfaces. macOS's composite driver
+/// may already have configured it and let go, leaving its HID driver on the interfaces: configuring
+/// terminates them, and the new ones get no driver. Unconfigures first unless told to configure
+/// directly (see RawInterface.configureDirectly); then it unconfigures only if the device refuses,
+/// and returns that refusal so it can be logged.
+@discardableResult
+func configureWithoutDrivers(_ d: IOUSBHostDevice, directly: Bool) throws -> Error? {
+    let value = Int(d.configurationDescriptor?.pointee.bConfigurationValue ?? 1)
+    var refusal: Error?
+    if directly {
+        do { try d.__configure(withValue: value, matchInterfaces: false); return nil }
+        catch { refusal = error }
+    }
+    try? d.__configure(withValue: 0, matchInterfaces: false)
+    try d.__configure(withValue: value, matchInterfaces: false)
+    return refusal
+}
+
 /// Takes the USB device s for interface i, retrying every 2 ms for 0.6 s; on rawQueue. Takes over
 /// the reference to s.
 func takeDevice(_ s: io_service_t, for i: RawInterface, attempt: Int = 0) {
@@ -154,12 +172,12 @@ func takeDevice(_ s: io_service_t, for i: RawInterface, attempt: Int = 0) {
             DispatchQueue.main.async { takenDevices.removeAll { $0 === dev }; dev?.destroy(); dev = nil }
         }
         guard let d = dev else { IOObjectRelease(s); return }
-        // macOS's composite driver may already have configured the device and let go, leaving its HID
-        // driver on the interfaces: unconfiguring removes them, and the new ones get no driver.
-        let value = Int(d.configurationDescriptor?.pointee.bConfigurationValue ?? 1)
-        try? d.__configure(withValue: 0, matchInterfaces: false)
-        try d.__configure(withValue: value, matchInterfaces: false)
+        let refusal = try configureWithoutDrivers(d, directly: i.configureDirectly)
         DispatchQueue.main.async {
+            if let e = refusal {
+                log("\(label): refused its configuration (\(e.localizedDescription)), so MacTouch unconfigured it first;"
+                    + " if touch does not work, unplug it for 15 s, then open an issue with this line")
+            }
             takenDevices.append(d)
             log("\(label): took its USB device from macOS after \(attempt * 2) ms, so macOS's HID driver leaves the digitizer alone")
             openInterface(under: s, i)

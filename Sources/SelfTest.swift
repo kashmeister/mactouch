@@ -188,6 +188,20 @@ func runSelfTest() -> Never {
         expect((l.contacts(in: tight)?.count ?? 0) <= 1, "\(k.name): records stop before the count byte")
     }
 
+    // Each driverless interface belongs to one entry, which lists it among its modes; a shared mouse
+    // mode leads to every controller that uses it.
+    let rawIDs = knownControllers.compactMap { $0.raw?.id }
+    expect(Set(rawIDs).count == rawIDs.count, "no two known controllers read the same interface: \(rawIDs)")
+    for k in knownControllers { if let r = k.raw { expect(k.modes.contains(r.id), "\(k.name): its multi-touch interface \(r.id) is one of its modes") } }
+    // The CX158 keeps the configure order it is known to work with; only the CX156A, which refuses a
+    // configuration right after being unconfigured, is configured directly.
+    for (name, directly) in [("CX158", false), ("CX156A", true)] {
+        let r = knownControllers.first { $0.name == name }?.raw
+        expect(r?.configureDirectly == directly, "\(name): configured \(directly ? "directly" : "after unconfiguring")")
+    }
+    let mouseSiblings = Set(siblingModes(of: USBID(0x0416, 0xC169)))
+    expect(mouseSiblings == [USBID(0xEEEF, 0x2828), USBID(0x0416, 0xC168)], "0416:c169 shares a display with both digitizer modes: \(mouseSiblings)")
+
     print(failures == 0 ? "self-test passed (\(checks) checks)" : "self-test: \(failures) of \(checks) checks failed")
     exit(failures == 0 ? 0 : 1)
 }
