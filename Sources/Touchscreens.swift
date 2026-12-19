@@ -44,7 +44,8 @@ final class TouchDevice {
     var display: CGDirectDisplayID?   // its profile's display, while connected
     var slots: [Int: Slot] = [:]
     var lastReport = 0.0, touching = false
-    var noted = Set<InputUsage>()   // fields whose out-of-range values have been logged
+    var layouts: [UInt64: [InputUsage: FieldLayout]] = [:]   // each service's descriptor, read once (inputLayout)
+    var noted = Set<ServiceUsage>()   // fields whose out-of-range values have been logged
 
     init(_ d: IOHIDDevice) {
         func int(_ k: String) -> Int { (IOHIDDeviceGetProperty(d, k as CFString) as? NSNumber)?.intValue ?? 0 }
@@ -349,7 +350,8 @@ func pruneDeadServices() {
 /// of them (32 bits for two 16-bit copies), which as an integer is far out of range and put every
 /// touch in a corner. Copies are packed from the lowest bit up.
 /// macOS also gives Report Count > 1 to every element of a usage range (Usage Minimum X, Usage
-/// Maximum Y, Report Count 2: X and Y each say 2), whose value is one ordinary field. The report
+/// Maximum Y, Report Count 2: X and Y each say 2, as user space builds both from the range's first
+/// element), whose value is one ordinary field. The report
 /// descriptor tells the two apart (inputLayouts), and a range field is never passed here. Without it to
 /// go by, a value is unpacked only when it is outside the logical range, a copy is wide enough for that
 /// range, and the first copy is inside it. Anything else is left as the integer macOS gave.
@@ -379,6 +381,7 @@ enum FieldLayout: String {
 }
 
 struct InputUsage: Hashable { let report: UInt32, page: UInt32, usage: UInt32 }
+struct ServiceUsage: Hashable { let service: UInt64, usage: InputUsage }
 
 /// The layout of each input usage a report descriptor declares as variable data (padding and arrays
 /// are left out), per report ID. A main item's usages take its fields in order, a usage range one
@@ -394,11 +397,12 @@ func inputLayouts(_ d: [UInt8]) -> [InputUsage: FieldLayout] {
         layouts[k] = layouts[k].map { $0 == l ? l : .both } ?? l
     }
     func assignFields() {
-        var field = 0
+        var field = 0, left = 256   // usages noted per main item: a range can span billions
         for (k, u) in usages.enumerated() {
             if k == usages.count - 1, u.count == 1 { set(u.lowerBound, count - field > 1 ? .copies : .ownField); break }
-            for x in u.prefix(256) { set(x, .ownField) }   // bounded: a range can span 65536 usages
-            field += u.count
+            for x in u.prefix(left) { set(x, .ownField) }
+            left = max(left - u.count, 0)
+            field = min(field + u.count, count)   // past the Report Count no field is left, and no sum overflows
         }
     }
     var i = 0
@@ -420,7 +424,9 @@ func inputLayouts(_ d: [UInt8]) -> [InputUsage: FieldLayout] {
         case 0x18: rangeMin = usage                         // Usage Minimum
         case 0x28: rangeMax = usage                         // Usage Maximum
         case 0x80, 0x90, 0xB0, 0xA0, 0xC0:                  // a main item ends its local items
-            if prefix & 0xFC == 0x80, v & 3 == 2, count > 0 { assignFields() }   // Input, Data, Variable
+            // Input, Data, Variable. macOS also makes elements of Constant Variable inputs with usages;
+            // left out here, they read .unknown, and the range decides as before.
+            if prefix & 0xFC == 0x80, v & 3 == 2, count > 0 { assignFields() }
             usages = []; rangeMin = nil; rangeMax = nil
         default: break
         }
@@ -429,14 +435,25 @@ func inputLayouts(_ d: [UInt8]) -> [InputUsage: FieldLayout] {
     return layouts
 }
 
-/// How e's device declares it, worked out on its first value out of range and kept on the element.
-func inputLayout(of e: IOHIDElement) -> FieldLayout {
+/// The HID service a device reference opens: the same for the HID manager's reference and the one
+/// MacTouch seizes, new when the controller reconnects.
+func serviceID(_ d: IOHIDDevice) -> UInt64 {
+    var id: UInt64 = 0
+    IORegistryEntryGetRegistryEntryID(IOHIDDeviceGetService(d), &id)
+    return id
+}
+
+/// How e's descriptor declares it, worked out on its first value out of range (first is then true)
+/// and kept on the element. The descriptor is read once per service.
+func inputLayout(of e: IOHIDElement, on t: TouchDevice) -> (layout: FieldLayout, first: Bool) {
     let key = "MacTouchInputLayout" as CFString
-    if let s = IOHIDElementGetProperty(e, key) as? String, let l = FieldLayout(rawValue: s) { return l }
-    let d = (IOHIDDeviceGetProperty(IOHIDElementGetDevice(e), kIOHIDReportDescriptorKey as CFString) as? Data).map { [UInt8]($0) } ?? []
-    let l = inputLayouts(d)[InputUsage(report: IOHIDElementGetReportID(e), page: IOHIDElementGetUsagePage(e), usage: IOHIDElementGetUsage(e))] ?? .unknown
+    if let s = IOHIDElementGetProperty(e, key) as? String, let l = FieldLayout(rawValue: s) { return (l, false) }
+    let d = IOHIDElementGetDevice(e), service = serviceID(d)
+    let layouts = t.layouts[service] ?? inputLayouts((IOHIDDeviceGetProperty(d, kIOHIDReportDescriptorKey as CFString) as? Data).map { [UInt8]($0) } ?? [])
+    t.layouts[service] = layouts
+    let l = layouts[InputUsage(report: IOHIDElementGetReportID(e), page: IOHIDElementGetUsagePage(e), usage: IOHIDElementGetUsage(e))] ?? .unknown
     IOHIDElementSetProperty(e, key, l.rawValue as CFString)
-    return l
+    return (l, true)
 }
 
 /// What MacTouch reads from a value outside its logical range, of a field macOS gives with Report
@@ -460,7 +477,8 @@ func fieldName(page: UInt32, usage: UInt32) -> String? {
 /// The log line for a field macOS gives with Report Count > 1 sending a value out of range: what
 /// MacTouch made of it and why, so a wrong guess can be reported (issue #4).
 func outOfRangeNote(_ field: String, raw: Int, bytes: [UInt8], used: Int, size: Int, count: Int, lo: Int, hi: Int, layout: FieldLayout) -> String {
-    let rawHex = "0x" + bytes.reversed().map { String(format: "%02x", $0) }.joined()
+    // At most the low 8 bytes, where the first copies are: a vendor field can be hundreds of bytes.
+    let rawHex = (bytes.count > 8 ? "0x…" : "0x") + bytes.prefix(8).reversed().map { String(format: "%02x", $0) }.joined()
     let why: String
     switch layout {
     case .copies: why = "the descriptor sends it \(count) times"
@@ -475,14 +493,14 @@ func outOfRangeNote(_ field: String, raw: Int, bytes: [UInt8], used: Int, size: 
 }
 
 /// A value outside its logical range from a field macOS gives with Report Count > 1 (see firstCopy):
-/// read by its descriptor's layout, and logged once per usage.
+/// read by its descriptor's layout, and logged once per usage of each HID service.
 func readOutOfRange(_ t: TouchDevice, _ e: IOHIDElement, _ value: IOHIDValue, _ n: Int, count: Int, lo: Int, hi: Int) -> Int {
     let bytes = [UInt8](UnsafeBufferPointer(start: IOHIDValueGetBytePtr(value), count: IOHIDValueGetLength(value)))
-    let size = Int(IOHIDElementGetReportSize(e)), layout = inputLayout(of: e)
+    let size = Int(IOHIDElementGetReportSize(e)), (layout, first) = inputLayout(of: e, on: t)
     let v = outOfRangeValue(n, bytes: bytes, size: size, count: count, lo: lo, hi: hi, layout: layout)
     let page = IOHIDElementGetUsagePage(e), usage = IOHIDElementGetUsage(e)
-    if let field = fieldName(page: page, usage: usage),
-       t.noted.insert(InputUsage(report: IOHIDElementGetReportID(e), page: page, usage: usage)).inserted {
+    if first, let field = fieldName(page: page, usage: usage),   // checked on each element's first only
+       t.noted.insert(ServiceUsage(service: serviceID(IOHIDElementGetDevice(e)), usage: InputUsage(report: IOHIDElementGetReportID(e), page: page, usage: usage))).inserted {
         log("\(t.label): " + outOfRangeNote(field, raw: n, bytes: bytes, used: v, size: size, count: count, lo: lo, hi: hi, layout: layout))
     }
     return v
