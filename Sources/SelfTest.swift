@@ -177,6 +177,12 @@ func runSelfTest() -> Never {
     }
     expect(times.intervals.map { Int(($0 * 1000).rounded()) } == [11, 11, 11],
            "intervals while a finger is down, without the pause or the lift: \(times.intervals)")
+    var retouch = ReportTimes()
+    for (t, down) in [(0.0, true), (0.011, true), (0.022, false), (0.042, true), (0.053, true)] { retouch.report(at: t, touching: down) }
+    expect(retouch.intervals.map { Int(($0 * 1000).rounded()) } == [11, 11], "a touch 20 ms after a lift is no interval: \(retouch.intervals)")
+    var hybrid = ReportTimes()   // one report per contact: two fingers' reports 1 ms apart, every 11.2 ms
+    for frame in 0..<12 { for c in 0..<2 { hybrid.report(at: Double(frame) * 0.0112 + Double(c) * 0.001, touching: true) } }
+    expect(hybrid.interval.map { abs($0 - 0.0112) < 1e-9 } == true, "hybrid mode: the interval between frames, not contacts: \(String(describing: hybrid.interval))")
     // A steady 1000 pt/s scroll reported at 89 Hz with 0.5 ms of jitter, followed at 120 Hz before the
     // report interval is known: every step after the first follow delay is the same 8.3 pt, posted 12 ms
     // behind the finger, never past the last report, and the steps and the flush add up to the travel.
@@ -273,7 +279,7 @@ func runSelfTest() -> Never {
     let cut = scrolled(smooth: true, ticks: false) { endScroll() }
     expect(cut == [.scroll(0, 0, .began, .none), .scroll(0, 50, .changed, .none), .scroll(0, 0, .ended, .none)],
            "a scroll cut short (a second finger, pause, unplug) posts the rest at once, then ends: \(cut)")
-    let touched = scrolled(smooth: true, ticks: false) { liftScroll(); finishFollowing() }
+    let touched = scrolled(smooth: true, ticks: false) { liftScroll(); _ = touchStopsScrolls() }
     expect(touched == cut && !scrollEnding, "a touch-down right after the lift ends the scroll at once: \(touched)")
     // Zoom: 100 to 160 pt spread, then the lift or endGesture.
     func zoomed(smooth: Bool, ticks: Bool = true, end: () -> Void) -> [PostedEvent] {
@@ -306,6 +312,9 @@ func runSelfTest() -> Never {
     let cutZoom = zoomed(smooth: true, ticks: false) { mode = .two(.zero, 0, .zoom); endGesture() }
     expect(cutZoom.count == 3 && cutZoom.last == .magnify(0, 4) && abs(zoomOf(cutZoom) - 1.6) < 1e-9,
            "a zoom cut short by a pause or unplug posts the rest at once, then ends: \(cutZoom)")
+    let liftedThenPaused = zoomed(smooth: true, ticks: false) { liftZoom(at: .zero); endGesture() }
+    expect(liftedThenPaused.filter { $0 == .magnify(0, 4) }.count == 1 && liftedThenPaused.last == .magnify(0, 4) && zoomEnding == nil
+           && abs(zoomOf(liftedThenPaused) - 1.6) < 1e-9, "a pause or unplug while a lifted zoom catches up ends it once, at once: \(liftedThenPaused)")
     cfg = savedCfg
 
     // A field sent more than once reads as its first copy. ELAN 04f3:5512 (issue #4): X 0...2624 and

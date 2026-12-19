@@ -286,11 +286,17 @@ struct ReportTimes {
     private(set) var intervals: [Double] = []
     private var last: Double?
     mutating func report(at t: Double, touching: Bool) {
-        if touching, let l = last, reportGaps.contains(t - l) {
-            intervals.append(t - l)
-            if intervals.count > 16 { intervals.removeFirst() }
+        guard touching else { last = nil; return }   // a lift: the next touch starts afresh
+        if let l = last {
+            // Within 4 ms: the same frame's next report, on a panel that sends one report per contact
+            // (hybrid mode). The frame started at the first.
+            if t - l < reportGaps.lowerBound { return }
+            if reportGaps.contains(t - l) {
+                intervals.append(t - l)
+                if intervals.count > 16 { intervals.removeFirst() }
+            }
         }
-        last = touching ? t : nil
+        last = t
     }
     var interval: Double? { reportInterval(intervals) }
 }
@@ -313,7 +319,7 @@ func followDelay(interval: Double?) -> Double {
 }
 
 /// Samples per second: a whole number of samples per display frame, as many as fit in 240 a second but
-/// at least two (so 288 at 144 Hz). A timer drifts against the display; with one sample per frame, the
+/// at least two (so twice the refresh above 120 Hz: 288 at 144 Hz, 480 at 240 Hz). A timer drifts against the display; with one sample per frame, the
 /// drift makes a frame with none and then one with two, and with a ratio that is not whole (240 against
 /// 144 Hz) the steps per frame alternate, the very unevenness smoothing removes. An unknown refresh
 /// counts as 60.
@@ -408,8 +414,7 @@ func followTick(at t: Double = now()) {
     if s.done && z.done { followTimer?.invalidate(); followTimer = nil }
 }
 
-/// A new touch cannot wait for a lifted gesture to catch up: it ends now, and its momentum starts, for
-/// the touch to catch.
+/// A lifted gesture still catching up ends at once, and its momentum starts, for the touch to catch.
 func finishFollowing() {
     if scrollEnding { finishScroll() }
     if let c = zoomEnding { endZoom(at: c) }
@@ -593,6 +598,13 @@ func confirmedTwoFingerKind(spread dd: Double, centre dc: Double, zoom: Bool) ->
 /// bounded anyway: a step can never shrink by the whole size.
 func zoomAnchor(touchDown: Double, now d: Double) -> Double { max(touchDown, d / 2) }
 
+/// A touch-down cannot wait for a lifted gesture to catch up: that ends now. Then the touch stops any
+/// momentum scroll; returns whether it stopped one.
+func touchStopsScrolls() -> Bool {
+    finishFollowing()
+    return stopMomentum()
+}
+
 // MARK: gesture recognition, run once per HID report
 
 func commit() {
@@ -627,8 +639,7 @@ func commit() {
     }
     if cfg.paused { mode = .idle; return }
     if n > 0 && lastN == 0 {   // touch-down
-        finishFollowing()
-        caughtMomentum = stopMomentum()   // a tap that stops a scroll does nothing else, as on iOS
+        caughtMomentum = touchStopsScrolls()   // a tap that stops a scroll does nothing else, as on iOS
         let asleep = CGDisplayIsAsleep(targetDisplay()) != 0
         declareUserActivity()
         if asleep { mode = .done; log("touch woke the display"); return }   // wake only, like a phone

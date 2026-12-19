@@ -139,7 +139,7 @@ Some panels report out of step with the display, such as the ELAN `04f3:5512` at
 against a 60 or 120 Hz display: each report's move lands in whichever frame it falls in, so a scroll
 or zoom moves in uneven steps. **Smooth Scroll and Zoom** makes them follow the fingers a little
 behind instead, interpolated between reports and sampled a whole number of times per display frame,
-at least twice (240 times a second on a 60 or 120 Hz display). The delay is a quarter more than the
+at least twice (240 times a second on a 60 or 120 Hz display, twice the refresh above that). The delay is a quarter more than the
 screen's report interval, measured while you touch it: 14 ms at 89 Hz, 17 ms at 75 Hz, 21 ms at
 60 Hz (8 to 25 ms; 12 ms until it is known), plus up to 4 ms for the sampling. That latency is why
 it is off by default: a screen that reports in step with its display gains nothing from it. As the
