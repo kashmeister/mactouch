@@ -11,7 +11,8 @@
 //   tap, then touch + move  select by word (double-click drag); twice, then touch + move: by line
 //   1 finger, move          drag            (one-finger scroll: scroll)
 //   1 finger, hold          right click     (one-finger scroll: hold+move = drag; hold+lift, or keep
-//                                            holding still another 0.5 s, = right click)
+//                                            holding still another 0.5 s, = right click; with Hold Left
+//                                            Button: left button down until the lift)
 //   2 fingers, move         scroll
 //   2 fingers, pinch        zoom (trackpad magnify, or Cmd+/Cmd- per app)
 //   2 fingers, tap          right click     (only with two-finger tap)

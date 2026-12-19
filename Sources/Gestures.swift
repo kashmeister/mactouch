@@ -95,6 +95,14 @@ func startDrag(_ from: CGPoint, _ to: CGPoint, clicks n: Int64 = 1) {
     mode = .dragging; log("drag start\(n > 1 ? " (\(n == 2 ? "double" : "triple")-tap drag: select)" : "") at \(Int(from.x)),\(Int(from.y))")
 }
 
+// With Hold Left Button, a long press presses the left button instead of right-clicking, and the lift
+// releases it: web apps such as Home Assistant dashboards act on a held primary button. Moving drags.
+func holdLeftButton(_ p: CGPoint) {
+    dragClicks = 1; lastTapTime = 0   // a tap after this starts afresh
+    post(.leftMouseDown, p)
+    mode = .dragging; log("hold at \(Int(p.x)),\(Int(p.y)): left button down until the lift")
+}
+
 // Posted events don't count as user activity, so a touch alone would never wake a sleeping display
 // or reset the idle timer. Declaring activity does both.
 var activityID: IOPMAssertionID = 0
@@ -441,7 +449,8 @@ func commit() {
             mode = .pending(p, seq)
             DispatchQueue.main.asyncAfter(deadline: .now() + cfg.hold) {   // a second or third tap never holds
                 guard case .pending(let s, let q) = mode, q == seq, canHold, pressClicks == 1 else { return }
-                if cfg.oneFingerScroll || inDragApp {   // the ring, so that moving after the hold still drags
+                if cfg.holdLeftButton { holdLeftButton(s) }   // no ring: there is no right click to wait for
+                else if cfg.oneFingerScroll || inDragApp {   // the ring, so that moving after the hold still drags
                     mode = .held(s); log("hold at \(Int(s.x)),\(Int(s.y))")
                     holdRing.show(at: s, duration: heldRightClickSecs)
                     // Still holding without moving: right click now rather than waiting for the lift.

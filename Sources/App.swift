@@ -148,8 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "Invert Scrolling", #selector(toggle(_:)), on: cfg.invertScroll, obj: ["invertScroll"])
         keyboardItems(menu)
         choices(menu, "Pinch" + only, "zoom", cfg.zoom, [("Trackpad Zoom", "gesture"), ("⌘+ / ⌘− Keys", "keys"), ("Off", "off")]).isEnabled = multi
-        choices(menu, "Long Press" + suffix, "hold", p["hold"] as? Double ?? cfg.hold,
-                [0.4, 0.5, 0.6, 0.8, 1.0].map { (String(format: "%.1f s", $0), $0) }, profile: mp)
+        longPress(menu, suffix, mp, p)
         ringColors(menu)
         choices(menu, "Scroll Speed", "scrollScale", cfg.scrollScale, [0.5, 0.75, 1.0, 1.5, 2.0].map { ("\($0)×", $0) })
         choices(menu, "Scroll Momentum", "momentum", cfg.momentum, [("Default", 0.998), ("Shorter", 0.995), ("Off", 0.0)])
@@ -194,6 +193,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let i = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
         i.submenu = sub
         return i
+    }
+
+    // Long Press: the hold time, then what a hold does. Both per screen.
+    func longPress(_ menu: NSMenu, _ suffix: String, _ id: String?, _ p: [String: Any]) {
+        let i = choices(menu, "Long Press" + suffix, "hold", p["hold"] as? Double ?? cfg.hold,
+                        [0.4, 0.5, 0.6, 0.8, 1.0].map { (String(format: "%.1f s", $0), $0) }, profile: id)
+        guard let sub = i.submenu else { return }
+        sub.addItem(.separator())
+        let left = p["holdLeftButton"] as? Bool ?? cfg.holdLeftButton
+        for (label, v) in [("Right Click", false), ("Hold Left Button", true)] {
+            add(sub, label, #selector(choose(_:)), on: v == left, obj: ["holdLeftButton", v, id as Any] as [Any])
+        }
     }
 
     func calibrationItems(_ menu: NSMenu, _ id: String?, _ suffix: String) {

@@ -85,6 +85,11 @@ func runSelfTest() -> Never {
         expect(got == want, "feature report \(id) of \(bits) bits, largest \(largest): \(got) bytes, expected \(want)")
     }
 
+    // Hold Left Button: off unless chosen, so a long press keeps right-clicking; kept per screen.
+    expect(!Config().holdLeftButton, "a long press right-clicks by default")
+    expect(profileKeys.contains("holdLeftButton") && options.contains { $0.key == "holdLeftButton" && $0.kind == .bool },
+           "Hold Left Button is a per-screen switch")
+
     // Report layouts against their recorded samples.
     for k in knownControllers {
         guard let raw = k.raw else { continue }

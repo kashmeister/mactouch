@@ -82,6 +82,7 @@ touched.
 | Tap, then touch again and move | Select by word (a double-click drag); after a double tap, by line or paragraph | same |
 | One finger, move | Drag | Scroll |
 | One finger, hold 0.6 s | Right click | Hold then move: drag. Hold then lift, or keep holding still another 0.5 s: right click |
+| One finger, hold 0.6 s, with **Long Press ▸ Hold Left Button** | Left button down until the lift; move to drag | same |
 | Two fingers, move | Scroll | same |
 | Lift while scrolling | The scroll keeps going and slows down, as on iOS; a touch stops it without clicking | same |
 | Two fingers, pinch | Zoom | same |
@@ -93,6 +94,12 @@ touched.
 With one-finger scroll, a ring appears under the finger when the hold registers and fills over the
 next 0.5 s. Move while it shows to drag; when it is full, the right click fires. Its colour is set
 under **Hold Ring Color** in the menu; the default is a warm gauge orange.
+
+**Long Press ▸ Hold Left Button** makes a hold press the left button instead of right-clicking, and
+keeps it down until the finger lifts, for web apps that act on a held button, such as Home Assistant
+dashboard cards. A move before the hold still scrolls or drags as usual, and no ring shows. A long
+press then never right-clicks: use a two-finger tap (**Two-Finger Tap Right-Clicks**) for that, which
+a single-touch screen does not have.
 
 Touch and the mouse or trackpad act as two pointers. A touch takes the pointer to the finger, and
 as the gesture ends it goes back to where the mouse or trackpad left it, so there is no need to
@@ -163,8 +170,8 @@ own events, needs Accessibility.
 ### Touchscreens and profiles
 
 Each touch screen MacTouch meets gets a profile, keyed by its USB IDs (and serial number), holding
-what belongs to that screen: its display, calibration, axis fixes, One-Finger Scroll, Long Press and
-mode. Everything else is global. A screen that reconnects goes straight back to its profile; nothing
+what belongs to that screen: its display, calibration, axis fixes, One-Finger Scroll, Long Press (time
+and action) and mode. Everything else is global. A screen that reconnects goes straight back to its profile; nothing
 needs setting up again.
 
 A new touch screen is paired with its display once. MacTouch shows an orange target on each
@@ -290,7 +297,7 @@ touch screen is missing; the first lines of the menu say which.
 | Accessibility Keyboard ▸ Keep Keyboard Position | Put the keyboard back where it was after display sleep, wake and unlock |
 | Accessibility Keyboard ▸ Auto Keyboard | Expand the minimized keyboard when a tap puts the focus in a text field, and minimize it again after you leave |
 | Pinch | Trackpad zoom, ⌘+ / ⌘− keys, or off (multi-touch screens only) |
-| Long Press | Hold time, per screen |
+| Long Press | Hold time, and what a hold does: Right Click, or Hold Left Button (left button down until the lift). Per screen |
 | Scroll Speed | Scroll speed |
 | Scroll Momentum | How a scroll carries on after the lift: Default (keeps 99.8% of its speed every millisecond), Shorter (99.5%), or Off |
 | Hold Ring Color | Colour of the hold cue ring |
@@ -468,6 +475,7 @@ switches take `=false` to turn them off.
 | `--one-finger-scroll` | off | iPad-style one-finger scrolling |
 | `--two-finger-tap` | off | Two-finger tap right clicks |
 | `--hold=` | `0.6` | Long-press time in seconds |
+| `--hold-left-button` | off | A long press holds the left button down until the lift, instead of right-clicking |
 | `--scroll-scale=`, `--invert-scroll` | `1.0`, off | Scroll speed and direction |
 | `--momentum=` | `0.998` | Share of a scroll's speed kept every millisecond after the lift (UIScrollView's normal rate); `0` turns momentum off |
 | `--zoom=` | `gesture` | Pinch as trackpad magnify (`gesture`), ⌘+/⌘− (`keys`) or `off` |
@@ -487,8 +495,8 @@ switches take `=false` to turn them off.
 
 App names are window owner names, usually the name shown in Activity Monitor.
 
-`--vid`, `--pid`, `--display`, the axis fixes, `--cal`, `--one-finger-scroll` and `--hold` are
-screen settings: `--save` stores them in the profile for `--vid`/`--pid` (made if missing), or in the
+`--vid`, `--pid`, `--display`, the axis fixes, `--cal`, `--one-finger-scroll`, `--hold` and
+`--hold-left-button` are screen settings: `--save` stores them in the profile for `--vid`/`--pid` (made if missing), or in the
 only profile when no `--vid` is given. Settings from 3.0 and older become the first screen's profile.
 
 Other touch screens work if their controller is a HID digitizer with Finger collections (usage page
