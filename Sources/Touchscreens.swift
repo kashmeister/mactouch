@@ -52,6 +52,7 @@ final class TouchDevice {
     var lastReport = 0.0, touching = false
     var layouts: [UInt64: [InputUsage: FieldLayout]] = [:]   // each service's descriptor, read once (inputLayout)
     var noted = Set<ServiceUsage>()   // fields whose out-of-range values have been logged
+    var reportTimes = ReportTimes()   // its report rate, for Smooth Scroll and Zoom
 
     init(_ d: IOHIDDevice) {
         func int(_ k: String) -> Int { (IOHIDDeviceGetProperty(d, k as CFString) as? NSNumber)?.intValue ?? 0 }

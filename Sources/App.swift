@@ -155,6 +155,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ringColors(menu)
         choices(menu, "Scroll Speed", "scrollScale", cfg.scrollScale, [0.5, 0.75, 1.0, 1.5, 2.0].map { ("\($0)×", $0) })
         choices(menu, "Scroll Momentum", "momentum", cfg.momentum, [("Default", 0.998), ("Shorter", 0.995), ("Off", 0.0)])
+        // A profile without the key is off; cfg may belong to another screen. With no profile, cfg is it.
+        add(menu, "Smooth Scroll and Zoom" + suffix, #selector(toggle(_:)),
+            on: p["smoothGestures"] as? Bool ?? (mp == nil && cfg.smoothGestures), obj: ["smoothGestures", mp as Any])
         choices(menu, "Multi-Finger Swipes" + only, "swipes", cfg.swipes,
                 [("Three or Four Fingers", "3"), ("Four Fingers Only", "4"), ("Off", "off")]).isEnabled = multi
         add(menu, "Resize Windows at Edges", #selector(toggleEdge(_:)), on: cfg.edge > 0)
@@ -233,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             add(s, "Pair with Display…", #selector(pairScreen(_:)), obj: id, enabled: dev != nil && mode != .ignore && hidOpen)
             calibrationItems(s, id, "")
             add(s, "One-Finger Scroll", #selector(toggle(_:)), on: p["oneFingerScroll"] as? Bool ?? false, obj: ["oneFingerScroll", id])
+            add(s, "Smooth Scroll and Zoom", #selector(toggle(_:)), on: p["smoothGestures"] as? Bool ?? false, obj: ["smoothGestures", id])
             var modes: [(String, String)] = [("Automatic" + (dev.map { " (\($0.kind.label))" } ?? ""), ScreenMode.auto.rawValue)]
             if dev?.kind != .singleTouch { modes.append(("Multi-Touch", ScreenMode.multi.rawValue)) }
             modes += [("Single Touch", ScreenMode.single.rawValue), ("Not a Touchscreen", ScreenMode.ignore.rawValue)]
@@ -300,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch key {
         case "paused": return cfg.paused
         case "oneFingerScroll": return profile == nil ? cfg.oneFingerScroll : false
+        case "smoothGestures": return profile == nil ? cfg.smoothGestures : false
         case "twoFingerTap": return cfg.twoFingerTap
         case "returnPointer": return cfg.returnPointer
         case "invertScroll": return cfg.invertScroll

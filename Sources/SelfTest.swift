@@ -221,6 +221,179 @@ func runSelfTest() -> Never {
         expect(twoFingers(reports: 6) { i in fingers(0, 0, i == 6 ? jump : 0, 0) }.0 == .undecided, "two-finger tap with a \(Int(jump)) pt lift-off jump")
     }
 
+    // Smooth Scroll and Zoom: off unless chosen, kept per screen; when off, a path never follows.
+    expect(!Config().smoothGestures, "Smooth Scroll and Zoom is off by default")
+    expect(profileKeys.contains("smoothGestures") && options.contains { $0.key == "smoothGestures" && $0.kind == .bool },
+           "Smooth Scroll and Zoom is a per-screen switch")
+    var off = FollowedPath()
+    off.begin(at: 0, smooth: false)
+    expect(!off.active && !off.add(5, 5, at: 0.01), "smoothing off: a scroll is posted as it comes, nothing waits for the timer")
+    expect(off.step(at: 1) == (CGPoint.zero, true) && off.flush() == .zero, "smoothing off: the timer and the end post nothing")
+    // The path: interpolated between reports, held at its ends.
+    let track = [(t: 1.0, x: 0.0, y: 0.0), (t: 1.01, x: 10.0, y: -4.0), (t: 1.03, x: 10.0, y: 6.0)]
+    expect(near(pathPosition(track, at: 1.005) ?? .zero, CGPoint(x: 5, y: -2), 1e-9), "halfway between two reports")
+    expect(near(pathPosition(track, at: 1.02) ?? .zero, CGPoint(x: 10, y: 1), 1e-9), "between the next two")
+    expect(pathPosition(track, at: 0.5) == .zero && pathPosition(track, at: 2) == CGPoint(x: 10, y: 6), "held before the first and after the last")
+    expect(pathPosition([], at: 1) == nil, "no path, no position")
+    let rates = [60.0, 75, 120, 144, 0].map { followRate(refresh: $0) }
+    expect(rates == [240, 225, 240, 288, 240], "a whole number of samples per frame, at least two, up to 240 a second: \(rates)")
+    // The follow delay: a quarter more than the screen's median report interval, 8 to 25 ms, 12 ms until
+    // 8 intervals are known; gaps beyond 4 to 40 ms are no report rate.
+    func every(_ hz: Double, _ n: Int = 16) -> [Double] { (0..<n).map { 1 / hz + ($0 % 2 == 0 ? 0.001 : -0.001) } }
+    let delays = [89.0, 75, 60].map { followDelay(interval: reportInterval(every($0))) * 1000 }
+    expect(abs(delays[0] - 14.04) < 0.01 && abs(delays[1] - 16.67) < 0.01 && abs(delays[2] - 20.83) < 0.01,
+           "89, 75 and 60 Hz: follow 14, 17 and 21 ms behind: \(delays)")
+    expect(reportInterval(every(89) + [0.002, 0.003, 0.05, 0.3, 0.0225]).map { abs($0 - 1 / 89.0) < 1e-9 } == true,
+           "merged reports and pauses are no report rate")
+    expect(followDelay(interval: reportInterval(every(250))) == 0.008 && followDelay(interval: reportInterval(every(30))) == 0.025,
+           "the delay stays within 8 to 25 ms")
+    expect(reportInterval(every(89, 7)) == nil && followDelay(interval: nil) == 0.012, "12 ms until 8 intervals are known")
+    var times = ReportTimes()
+    for (t, down) in [(0.0, true), (0.011, true), (0.022, true), (0.2, true), (0.211, false), (0.5, true), (0.511, true)] {
+        times.report(at: t, touching: down)
+    }
+    expect(times.intervals.map { Int(($0 * 1000).rounded()) } == [11, 11, 11],
+           "intervals while a finger is down, without the pause or the lift: \(times.intervals)")
+    var retouch = ReportTimes()
+    for (t, down) in [(0.0, true), (0.011, true), (0.022, false), (0.042, true), (0.053, true)] { retouch.report(at: t, touching: down) }
+    expect(retouch.intervals.map { Int(($0 * 1000).rounded()) } == [11, 11], "a touch 20 ms after a lift is no interval: \(retouch.intervals)")
+    var hybrid = ReportTimes()   // one report per contact: two fingers' reports 1 ms apart, every 11.2 ms
+    for frame in 0..<12 { for c in 0..<2 { hybrid.report(at: Double(frame) * 0.0112 + Double(c) * 0.001, touching: true) } }
+    expect(hybrid.interval.map { abs($0 - 0.0112) < 1e-9 } == true, "hybrid mode: the interval between frames, not contacts: \(String(describing: hybrid.interval))")
+    // A steady 1000 pt/s scroll reported at 89 Hz with 0.5 ms of jitter, followed at 120 Hz before the
+    // report interval is known: every step after the first follow delay is the same 8.3 pt, posted 12 ms
+    // behind the finger, never past the last report, and the steps and the flush add up to the travel.
+    var follow = FollowedPath(), reports = [(t: 10.0, y: 0.0)], posted = 0.0, steps: [Double] = []
+    var started = true, ahead = false, behind = true
+    follow.begin(at: 10, smooth: true)
+    for i in 1...40 {
+        let t = 10 + Double(i) / 89 + (i % 3 == 0 ? 0.0005 : i % 3 == 1 ? -0.0005 : 0)
+        reports.append((t, 1000 * (t - 10)))
+    }
+    var r = 1
+    for k in 1...55 {
+        let t = 10 + Double(k) / 120
+        while r < reports.count && reports[r].t <= t {
+            started = follow.add(0, reports[r].y - reports[r - 1].y, at: reports[r].t) && started; r += 1
+        }
+        let s = follow.step(at: t)
+        posted += s.move.y; steps.append(s.move.y)
+        if posted > reports[r - 1].y + 1e-9 { ahead = true }
+        if t > 10.02 && abs(posted - 1000 * (t - follow.delay - 10)) > 1e-6 { behind = false }
+    }
+    expect(started, "every move starts the timer")
+    expect(!ahead, "a smoothed scroll never passes the last report")
+    expect(behind, "a smoothed scroll follows the finger 12 ms behind, before the report interval is known")
+    expect(steps[3...].allSatisfy { abs($0 - 1000.0 / 120) < 1e-6 }, "steady steps from uneven reports: \(steps.map { Int($0 * 100) })")
+    let travel = reports[r - 1].y
+    posted += follow.flush().y
+    expect(abs(posted - travel) < 1e-9, "the steps and the flush add up to the travel: \(posted) of \(travel)")
+    expect(!follow.active && follow.step(at: 11) == (CGPoint.zero, true), "after the flush the path is over")
+    // At 60 Hz with 1.5 ms of jitter, a delay from the report interval keeps every step the same.
+    var slow = FollowedPath(), last = (t: 0.0, y: 0.0), slowSteps: [Double] = [], i60 = 0
+    slow.begin(at: 0, smooth: true, interval: reportInterval(every(60)))
+    for k in 1...40 {
+        let t = Double(k) / 240
+        while i60 < 25, case let next = Double(i60 + 1) / 60 + (i60 % 2 == 0 ? 0.0015 : -0.0015), next <= t {
+            slow.add(0, 1000 * next - last.y, at: next); last = (next, 1000 * next); i60 += 1
+        }
+        slowSteps.append(Double(slow.step(at: t).move.y))
+    }
+    expect(slowSteps[6...].allSatisfy { abs($0 - 1000.0 / 240) < 1e-6 }, "60 Hz reports, steady steps: \(slowSteps.map { Int($0 * 100) })")
+    // A panel that sends nothing while a finger rests: the first move after a pause starts one report
+    // interval before its report, not at the last report before the pause.
+    var paused = FollowedPath()
+    paused.begin(at: 0, smooth: true, interval: 0.010)
+    paused.add(0, 0, at: 0.01); _ = paused.step(at: 0.1)
+    paused.add(0, 10, at: 1)
+    expect(near(paused.step(at: 1.0075).move, CGPoint(x: 0, y: 5), 1e-9), "after a pause the move is followed over one report interval")
+    // Caught up with a finger held still: the timer can stop, and moving again restarts it.
+    var still = FollowedPath()
+    still.begin(at: 0, smooth: true)
+    still.add(3, 0, at: 0.01)
+    let early = still.step(at: 0.016), late = still.step(at: 0.025)
+    expect(near(early.move, CGPoint(x: 1.2, y: 0), 1e-9) && !early.done, "4 ms after the touch-down point: 40% of the way to the report")
+    expect(near(late.move, CGPoint(x: 1.8, y: 0), 1e-9) && late.done, "caught up 12 ms after the report")
+    expect(!still.add(0, 0, at: 0.04) && still.points.count == 1, "held still: nothing to post, and the path does not grow")
+    expect(still.add(0, 2, at: 0.05) && near(still.step(at: 0.056).move, CGPoint(x: 0, y: 0.8), 1e-9), "moving again starts from where it rested")
+    // A pinch: steps in the log of the spread multiply up to the spread's ratio.
+    var zoom = FollowedPath(), scale = 1.0, spread = 100.0
+    zoom.begin(at: 0, smooth: true)
+    for i in 1...20 {
+        let d = 100 + 7 * Double(i)
+        zoom.add(log(d / spread), 0, at: Double(i) / 89); spread = d
+        scale *= exp(Double(zoom.step(at: Double(i) / 89 + 0.004).move.x))
+    }
+    scale *= exp(Double(zoom.flush().x))
+    expect(abs(scale - 240.0 / 100) < 1e-9, "a smoothed pinch zooms by the spread's ratio: \(scale)")
+
+    // The engine's own scroll and zoom calls, their events recorded instead of posted: 10 reports of
+    // 5 pt at 89 Hz, then the lift (no momentum, which needs the real clock).
+    let savedCfg = cfg
+    cfg = Config(); cfg.momentum = 0
+    func scrolled(smooth: Bool, ticks: Bool = true, end: () -> Void) -> [PostedEvent] {
+        cfg.smoothGestures = smooth; recordedEvents = []; accX = 0; accY = 0
+        beginScroll(at: 0)
+        var k = 1
+        for i in 1...10 {
+            let t = Double(i) / 89
+            while ticks && Double(k) / 240 < t { followTick(at: Double(k) / 240); k += 1 }
+            fingerScroll(0, 5, at: t)
+        }
+        end()
+        while ticks && scrollEnding && k < 100 { followTick(at: Double(k) / 240); k += 1 }
+        defer { recordedEvents = nil }
+        return recordedEvents ?? []
+    }
+    func changed(_ events: [PostedEvent]) -> [Int32] { events.compactMap { if case .scroll(0, let y, .changed, .none) = $0 { y } else { nil } } }
+    let plain = scrolled(smooth: false) { liftScroll() }
+    expect(plain == [.scroll(0, 0, .began, .none)] + Array(repeating: .scroll(0, 5, .changed, .none), count: 10) + [.scroll(0, 0, .ended, .none)],
+           "smoothing off: each report's move posted as it comes, then the end: \(plain)")
+    let lifted = scrolled(smooth: true) { liftScroll() }
+    expect(lifted.first == .scroll(0, 0, .began, .none) && lifted.last == .scroll(0, 0, .ended, .none) && changed(lifted).reduce(0, +) == 50
+           && changed(lifted).count == lifted.count - 2, "smoothed: began, all 50 pt, then ended: \(lifted)")
+    expect(changed(lifted).allSatisfy { $0 <= 3 }, "after the lift the rest follows in steps no larger than before: \(changed(lifted))")
+    let cut = scrolled(smooth: true, ticks: false) { endScroll() }
+    expect(cut == [.scroll(0, 0, .began, .none), .scroll(0, 50, .changed, .none), .scroll(0, 0, .ended, .none)],
+           "a scroll cut short (a second finger, pause, unplug) posts the rest at once, then ends: \(cut)")
+    let touched = scrolled(smooth: true, ticks: false) { liftScroll(); _ = touchStopsScrolls() }
+    expect(touched == cut && !scrollEnding, "a touch-down right after the lift ends the scroll at once: \(touched)")
+    // Zoom: 100 to 160 pt spread, then the lift or endGesture.
+    func zoomed(smooth: Bool, ticks: Bool = true, end: () -> Void) -> [PostedEvent] {
+        cfg.smoothGestures = smooth; recordedEvents = []; zoomHere = "gesture"; pinchLast = 100
+        beginZoom(at: .zero, time: 0)
+        var k = 1
+        for i in 1...6 {
+            let t = Double(i) / 89
+            while ticks && Double(k) / 240 < t { followTick(at: Double(k) / 240); k += 1 }
+            pinch(100 + 10 * Double(i), at: .zero, time: t)
+        }
+        end()
+        while ticks && zoomEnding != nil && k < 100 { followTick(at: Double(k) / 240); k += 1 }
+        defer { recordedEvents = nil }
+        return recordedEvents ?? []
+    }
+    func zoomOf(_ events: [PostedEvent]) -> Double {
+        events.reduce(1.0) { if case .magnify(let m, 2) = $1 { $0 * (1 + m) } else { $0 } }
+    }
+    let plainZoom = zoomed(smooth: false) { liftZoom(at: .zero) }
+    let zoomSteps: [PostedEvent] = (1...6).map { i in
+        let d = 100 + 10 * Double(i), before = 90 + 10 * Double(i)
+        return .magnify(d / before - 1, 2)
+    }
+    expect(plainZoom == [.magnify(0, 1)] + zoomSteps + [.magnify(0, 4)],
+           "smoothing off: each report's zoom posted as it comes, then the end: \(plainZoom)")
+    let liftedZoom = zoomed(smooth: true) { liftZoom(at: .zero) }
+    expect(liftedZoom.first == .magnify(0, 1) && liftedZoom.last == .magnify(0, 4) && abs(zoomOf(liftedZoom) - 1.6) < 1e-9 && zoomEnding == nil,
+           "smoothed zoom: began, all of the zoom, then ended: \(zoomOf(liftedZoom))")
+    let cutZoom = zoomed(smooth: true, ticks: false) { mode = .two(.zero, 0, .zoom); endGesture() }
+    expect(cutZoom.count == 3 && cutZoom.last == .magnify(0, 4) && abs(zoomOf(cutZoom) - 1.6) < 1e-9,
+           "a zoom cut short by a pause or unplug posts the rest at once, then ends: \(cutZoom)")
+    let liftedThenPaused = zoomed(smooth: true, ticks: false) { liftZoom(at: .zero); endGesture() }
+    expect(liftedThenPaused.filter { $0 == .magnify(0, 4) }.count == 1 && liftedThenPaused.last == .magnify(0, 4) && zoomEnding == nil
+           && abs(zoomOf(liftedThenPaused) - 1.6) < 1e-9, "a pause or unplug while a lifted zoom catches up ends it once, at once: \(liftedThenPaused)")
+    cfg = savedCfg
+
     // A field sent more than once reads as its first copy. ELAN 04f3:5512 (issue #4): X 0...2624 and
     // Y 0...1856, two 16-bit copies, Report Size given as 32. Values in range, the first element of a
     // usage range (Report Count 2, one field) and Report Count 1 stay as macOS gives them.
