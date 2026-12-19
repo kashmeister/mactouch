@@ -595,12 +595,6 @@ func runSelfTest() -> Never {
     let rawIDs = knownControllers.compactMap { $0.raw?.id }
     expect(Set(rawIDs).count == rawIDs.count, "no two known controllers read the same interface: \(rawIDs)")
     for k in knownControllers { if let r = k.raw { expect(k.modes.contains(r.id), "\(k.name): its multi-touch interface \(r.id) is one of its modes") } }
-    // The CX158 keeps the configure order it is known to work with; only the CX156A, which refuses a
-    // configuration right after being unconfigured, is configured directly.
-    for (name, directly) in [("CX158", false), ("CX156A", true)] {
-        let r = knownControllers.first { $0.name == name }?.raw
-        expect(r?.configureDirectly == directly, "\(name): configured \(directly ? "directly" : "after unconfiguring")")
-    }
     let mouseSiblings = Set(siblingModes(of: USBID(0x0416, 0xC169)))
     expect(mouseSiblings == [USBID(0xEEEF, 0x2828), USBID(0x0416, 0xC168)], "0416:c169 shares a display with both digitizer modes: \(mouseSiblings)")
 

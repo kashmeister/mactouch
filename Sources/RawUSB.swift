@@ -144,20 +144,19 @@ var takenDevices: [IOUSBHostDevice] = []
 
 /// Configures a taken device without matching drivers to its interfaces. macOS's composite driver
 /// may already have configured it and let go, leaving its HID driver on the interfaces: configuring
-/// terminates them, and the new ones get no driver. Unconfigures first unless told to configure
-/// directly (see RawInterface.configureDirectly); then it unconfigures only if the device refuses,
-/// and returns that refusal so it can be logged.
+/// terminates them, and the new ones get no driver. Configuring again removes them; only a device
+/// that refuses (none known) is unconfigured and configured again. The CX156A refuses a configuration
+/// right after being unconfigured, so that order is the fallback; the CX158 takes either. Returns the
+/// refusal so it can be logged.
 @discardableResult
-func configureWithoutDrivers(_ d: IOUSBHostDevice, directly: Bool) throws -> Error? {
+func configureWithoutDrivers(_ d: IOUSBHostDevice) throws -> Error? {
     let value = Int(d.configurationDescriptor?.pointee.bConfigurationValue ?? 1)
-    var refusal: Error?
-    if directly {
-        do { try d.__configure(withValue: value, matchInterfaces: false); return nil }
-        catch { refusal = error }
+    do { try d.__configure(withValue: value, matchInterfaces: false); return nil }
+    catch {
+        try? d.__configure(withValue: 0, matchInterfaces: false)
+        try d.__configure(withValue: value, matchInterfaces: false)
+        return error
     }
-    try? d.__configure(withValue: 0, matchInterfaces: false)
-    try d.__configure(withValue: value, matchInterfaces: false)
-    return refusal
 }
 
 /// Takes the USB device s for interface i, retrying every 2 ms for 0.6 s; on rawQueue. Takes over
@@ -172,7 +171,7 @@ func takeDevice(_ s: io_service_t, for i: RawInterface, attempt: Int = 0) {
             DispatchQueue.main.async { takenDevices.removeAll { $0 === dev }; dev?.destroy(); dev = nil }
         }
         guard let d = dev else { IOObjectRelease(s); return }
-        let refusal = try configureWithoutDrivers(d, directly: i.configureDirectly)
+        let refusal = try configureWithoutDrivers(d)
         DispatchQueue.main.async {
             if let e = refusal {
                 log("\(label): refused its configuration (\(e.localizedDescription)), so MacTouch unconfigured it and configured it again;"

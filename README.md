@@ -77,10 +77,9 @@ events with CGEvent:
   listed for the controller in `Sources/KnownDevices.swift`. For a controller that changes mode once
   macOS's HID driver reads it, like the CX158 and the CX156A, MacTouch also takes the whole USB
   device from macOS the moment it appears and configures it without interface drivers, so that
-  driver never gets to it. Unconfiguring the device and configuring it again removes any drivers
-  already on the interfaces. The CX156A refuses a configuration right after being unconfigured, so
-  it is configured again directly, which removes them too, and unconfigured first only if it refuses
-  that. For the CX158: report ID 1, ten 5-byte contact slots (finger-down bit, contact ID, X
+  driver never gets to it. Configuring the device again removes any drivers already on the
+  interfaces; a device that refuses is unconfigured and configured again (the CX156A refuses a
+  configuration right after being unconfigured, so this order is not the first). For the CX158: report ID 1, ten 5-byte contact slots (finger-down bit, contact ID, X
   0–32767, Y 0–20479) and the contact count. The CX156A uses the same layout with X 0–1920 and Y
   0–1080.
 

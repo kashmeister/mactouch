@@ -159,9 +159,6 @@ KnownController(name: "Example 15.6\" touch monitor",
   HID driver attaches. Its HID report descriptor can still be read from the IORegistry in that
   window (`ioreg -r -c IOHIDDevice -l -w0`, the `ReportDescriptor` of the entry with its product
   ID), and decoded to give the layout.
-- **`configureDirectly: true`** (after `takeDevice: true`) configures the taken device without
-  unconfiguring it first. Set it only if taking the device logs `took its USB device but could not
-  configure it`: the CX156A refuses a configuration right after being unconfigured.
 - **`samples`** are reports copied from your capture: the leading bytes as hex (the rest are taken as
   zeros), the report length, the contact count byte, and the contacts it holds as raw coordinates by
   contact ID. Include at least one finger, two fingers and a lift. `--self-test` decodes every sample.
