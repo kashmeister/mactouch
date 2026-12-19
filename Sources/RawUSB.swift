@@ -175,7 +175,7 @@ func takeDevice(_ s: io_service_t, for i: RawInterface, attempt: Int = 0) {
         let refusal = try configureWithoutDrivers(d, directly: i.configureDirectly)
         DispatchQueue.main.async {
             if let e = refusal {
-                log("\(label): refused its configuration (\(e.localizedDescription)), so MacTouch unconfigured it first;"
+                log("\(label): refused its configuration (\(e.localizedDescription)), so MacTouch unconfigured it and configured it again;"
                     + " if touch does not work, unplug it for 15 s, then open an issue with this line")
             }
             takenDevices.append(d)
