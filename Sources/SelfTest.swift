@@ -645,3 +645,14 @@ func runSelfTest() -> Never {
     print(failures == 0 ? "self-test passed (\(checks) checks)" : "self-test: \(failures) of \(checks) checks failed")
     exit(failures == 0 ? 0 : 1)
 }
+
+// Failing checks name a mouse event's type by its raw value.
+extension PostedEvent: CustomDebugStringConvertible {
+    var debugDescription: String {
+        switch self {
+        case .mouse(let t): "mouse(\(t.rawValue))"
+        case .scroll(let x, let y, let p, let m): "scroll(\(x), \(y), \(p), \(m))"
+        case .magnify(let m, let p): "magnify(\(m), \(p))"
+        }
+    }
+}

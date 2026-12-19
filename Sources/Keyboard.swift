@@ -39,6 +39,7 @@ func rememberKeyboard() {
     guard cfg.keepKeyboard, AXIsProcessTrusted(), !screenLocked, now() - lastReconfig > 10 else { return }
     let d = CGDisplayBounds(targetDisplay())
     guard targetFound else { return }
+    axTimeout(1); defer { axTimeout(axTouchTimeout) }   // after a wake or unlock, AssistiveControl can be slow
     var changed = false
     for p in keyboardPanels() {
         // A panel exactly centred is where macOS puts it after a reset, not where the user left it.
@@ -53,6 +54,7 @@ func restoreKeyboard(_ why: String) {
     guard cfg.keepKeyboard, AXIsProcessTrusted(), !screenLocked else { return }
     _ = targetDisplay()
     guard targetFound else { return }
+    axTimeout(1); defer { axTimeout(axTouchTimeout) }
     for p in keyboardPanels() {
         guard let v = keyboardPositions[panelKey(p.size)]?.split(separator: ","), v.count == 2,
               let x = Double(v[0]), let y = Double(v[1]), abs(p.origin.x - x) > 3 || abs(p.origin.y - y) > 3 else { continue }
@@ -71,7 +73,6 @@ func restoreKeyboard(_ why: String) {
 let editableRoles: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
 var wasEditable = false, autoExpanded = false, leftFieldAt = 0.0
 
-func axString(_ e: AXUIElement, _ a: String) -> String { axAttr(e, a) as? String ?? "" }
 
 func focusIsEditable() -> Bool? {   // nil: focus is on the keyboard itself, so nothing changed
     guard let e = axElement(axAttr(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute)) else { return false }
@@ -90,8 +91,7 @@ func keyboardButton(_ title: String) -> CGRect? {
         return nil
     }
     for p in keyboardPanels() {
-        guard let b = find(p.window, 0) else { continue }
-        return axFrame(b) ?? .zero
+        if let b = find(p.window, 0) { return axFrame(b) }   // unreadable: nil, so nothing is clicked
     }
     return nil
 }

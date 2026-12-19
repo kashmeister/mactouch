@@ -165,6 +165,7 @@ func axAttr(_ e: AXUIElement, _ a: String) -> CFTypeRef? {
     var v: CFTypeRef?
     return AXUIElementCopyAttributeValue(e, a as CFString, &v) == .success ? v : nil
 }
+func axString(_ e: AXUIElement, _ a: String) -> String { axAttr(e, a) as? String ?? "" }
 func axElement(_ v: CFTypeRef?) -> AXUIElement? {
     guard let v, CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
     return (v as! AXUIElement)

@@ -27,7 +27,11 @@ func dblSecs() -> Double { max(0.75, NSEvent.doubleClickInterval) }
 // click, not a double click (which a button may ignore and a file would open). Beyond a finger's
 // wobble, a touch continues the last tap only if both land on the same element.
 let tapWobble = 15.0
-let axSystem: AXUIElement = { let e = AXUIElementCreateSystemWide(); AXUIElementSetMessagingTimeout(e, 0.05); return e }()
+// A timeout set on the system-wide element is the whole process's (AXUIElement.h): 50 ms, so a touch
+// never waits on a busy app. Reads that may wait longer raise it while they run (axTimeout).
+let axTouchTimeout: Float = 0.05
+let axSystem: AXUIElement = { let e = AXUIElementCreateSystemWide(); AXUIElementSetMessagingTimeout(e, axTouchTimeout); return e }()
+func axTimeout(_ seconds: Float) { AXUIElementSetMessagingTimeout(axSystem, seconds) }
 func element(at p: CGPoint) -> AXUIElement? {
     var e: AXUIElement?
     return AXUIElementCopyElementAtPosition(axSystem, Float(p.x), Float(p.y), &e) == .success ? e : nil
