@@ -374,8 +374,8 @@ let valueCB: IOHIDValueCallback = { _, _, _, value in
     let page = IOHIDElementGetUsagePage(e), usage = IOHIDElementGetUsage(e)
     let n = IOHIDValueGetIntegerValue(value), count = Int(IOHIDElementGetReportCount(e))
     let lo = IOHIDElementGetLogicalMin(e), hi = IOHIDElementGetLogicalMax(e)
-    let v = count > 1 ? firstCopy(n, bytes: [UInt8](UnsafeBufferPointer(start: IOHIDValueGetBytePtr(value), count: IOHIDValueGetLength(value))),
-                                  size: Int(IOHIDElementGetReportSize(e)), count: count, lo: lo, hi: hi) : n
+    let v = count > 1 && (n < lo || n > hi) ? firstCopy(n, bytes: [UInt8](UnsafeBufferPointer(start: IOHIDValueGetBytePtr(value), count: IOHIDValueGetLength(value))),
+                                  size: Int(IOHIDElementGetReportSize(e)), count: count, lo: lo, hi: hi) : n   // in range: one field
     let parent = IOHIDElementGetParent(e)
     if logValues {
         let p = parent.map { "\(hex(IOHIDElementGetUsagePage($0)))/\(hex(IOHIDElementGetUsage($0)))#\(IOHIDElementGetCookie($0))" } ?? "-"
