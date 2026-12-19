@@ -68,13 +68,32 @@ func runSelfTest() -> Never {
     expect(v.map { abs($0.x) < 1e-6 && abs($0.y - 1000) < 1e-6 } == true, "release speed 1000 pt/s, without the lift-off jump: \(String(describing: v))")
     expect(releaseVelocity(flick, at: 100.2) == nil, "no momentum after the finger stopped")
 
-    // Contact collections: Finger on every controller, the others only on the controller listed with them.
-    let quanta = USBID(0x0408, 0x3000), other = USBID(0x222A, 0x0001)
-    expect(isContactCollection(page: 0x0D, usage: 0x22, on: other), "a Finger collection holds a contact")
-    expect(isContactCollection(page: 0x0D, usage: 0x22, on: quanta), "Quanta 0408:3000: its Finger collection holds a contact")
-    expect(isContactCollection(page: 0x01, usage: 0x42, on: quanta), "Quanta 0408:3000: its 0x01/0x42 collection holds its second contact")
-    expect(!isContactCollection(page: 0x01, usage: 0x42, on: other), "a 0x01/0x42 collection is no contact on other controllers")
-    expect(!isContactCollection(page: 0x0D, usage: 0x04, on: quanta), "Quanta 0408:3000: its Touch Screen collection is no contact")
+    // Contact collections: Finger always; a wrongly labelled one with Tip Switch, X and Y; never a pen,
+    // the device as a whole, or mouse emulation.
+    func contact(_ page: UInt32, _ usage: UInt32, _ inputs: [(UInt32, UInt32)]) -> Bool {
+        isContactCollection(HIDCollection(usage: HIDUsage(page, usage), inputs: Set(inputs.map { HIDUsage($0.0, $0.1) })))
+    }
+    let tipXY: [(UInt32, UInt32)] = [(0x0D, 0x42), (0x01, 0x30), (0x01, 0x31)]
+    let finger = tipXY + [(0x0D, 0x32), (0x0D, 0x51)]   // with In Range and Contact Identifier
+    let pen = tipXY + [(0x0D, 0x32), (0x0D, 0x30), (0x0D, 0x44), (0x0D, 0x45), (0x0D, 0x3C)]
+    expect(contact(0x0D, 0x22, finger), "a Finger collection holds a contact")
+    expect(contact(0x0D, 0x22, [(0x01, 0x30), (0x01, 0x31)]), "a Finger collection without Tip Switch still holds one")
+    expect(contact(0x01, 0x42, tipXY), "Quanta 0408:3000: its 0x01/0x42 collection with Tip Switch, X and Y holds a contact")
+    expect(contact(0x01, 0x42, finger + [(0x0D, 0x30)]), "a wrongly labelled finger with Tip Pressure and Contact Identifier holds one")
+    expect(!contact(0x01, 0x42, [(0x01, 0x30), (0x01, 0x31)]), "a wrongly labelled collection without Tip Switch holds none")
+    expect(!contact(0x01, 0x42, [(0x0D, 0x42), (0x01, 0x30)]), "nor one without Y")
+    expect(!contact(0x0D, 0x20, pen), "a Stylus collection holds no contact")
+    expect(!contact(0x0D, 0x21, tipXY), "nor a Puck")
+    expect(!contact(0x0D, 0x02, tipXY), "nor a Pen device collection")
+    expect(!contact(0x0D, 0x01, tipXY), "nor a Digitizer device collection")
+    expect(!contact(0x0D, 0x04, [(0x0D, 0x54)]), "a Touch Screen collection of Finger collections is no contact itself")
+    expect(!contact(0x0D, 0x04, tipXY), "nor is a Touch Screen's single-input report")
+    expect(!contact(0x01, 0x02, [(0x09, 0x01), (0x09, 0x02), (0x01, 0x30), (0x01, 0x31)]), "mouse emulation holds no contact")
+    expect(!contact(0x01, 0x01, tipXY), "nor a Pointer with Tip Switch")
+    expect(!contact(0x01, 0x42, pen), "a wrongly labelled pen holds no contact")
+    expect(!contact(0x01, 0x42, tipXY + [(0x0D, 0x44)]), "nor a collection with a Barrel Switch")
+    expect(!contact(0x01, 0x42, tipXY + [(0x0D, 0x30)]), "nor one with Tip Pressure and no Contact Identifier")
+    expect(contact(0xFF00, 0x01, tipXY + [(0x0D, 0x32)]), "a vendor collection with Tip Switch, X, Y and In Range holds a contact")
 
     // Feature report lengths: whole bytes, an ID byte only with an ID, at least the device's largest
     // feature report (macOS omits padding, so the fields can undercount), at least 64 when the device

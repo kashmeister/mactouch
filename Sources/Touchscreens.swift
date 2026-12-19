@@ -6,7 +6,7 @@ import IOKit.hid
 // MacTouch reads three kinds of touchscreen, told apart when they attach:
 //   multi-touch   a HID digitizer reporting each contact in its own Finger collection (0x0D/0x22) with
 //                 Tip Switch (0x0D/0x42), X (0x01/0x30) and Y (0x01/0x31), e.g. the Wisecoco's ILITEK
-//                 (a few controllers put a contact in another collection, listed in KnownDevices.swift);
+//                 (a contact in a wrongly labelled collection is read too, see isContactCollection);
 //                 or a driverless multi-touch interface read over USB (RawUSB.swift)
 //   single touch  an absolute mouse: absolute X/Y plus button 1 (0x09/0x01), which macOS drives as a
 //                 pointer on whichever display the cursor is on, e.g. the CX158 in mouse mode. MacTouch
@@ -43,6 +43,9 @@ final class TouchDevice {
     var profile: String?
     var display: CGDirectDisplayID?   // its profile's display, while connected
     var slots: [Int: Slot] = [:]
+    /// By HID service: the cookies of its collections that hold one contact each (a digitizer's only).
+    /// Worked out once as it attaches, so valueCB only looks the parent collection up.
+    var contactCollections: [ObjectIdentifier: Set<Int>] = [:]
     var lastReport = 0.0, touching = false
 
     init(_ d: IOHIDDevice) {
@@ -53,6 +56,7 @@ final class TouchDevice {
         name = str(kIOHIDProductKey).isEmpty ? id.description : str(kIOHIDProductKey)
         kind = TouchDevice.classify(d, vendor: id.vid)
         services = [d]; raw = nil
+        if kind == .multiTouch { contactCollections[ObjectIdentifier(d)] = findContactCollections(d, label) }
     }
 
     init(raw r: RawDigitizer) {
@@ -108,6 +112,78 @@ func usbString(_ s: io_service_t, _ key: String) -> String {
     (IORegistryEntrySearchCFProperty(s, kIOServicePlane, key as CFString, nil,
                                      IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)) as? String ?? "")
         .trimmingCharacters(in: .whitespaces)
+}
+
+// MARK: contact collections
+
+/// A HID usage: a usage page and a usage on it.
+struct HIDUsage: Hashable, CustomStringConvertible {
+    let page: UInt32, usage: UInt32
+    init(_ page: UInt32, _ usage: UInt32) { self.page = page; self.usage = usage }
+    var description: String { "\(hex(page))/\(hex(usage))" }
+
+    static let pointer = HIDUsage(0x01, 0x01), mouse = HIDUsage(0x01, 0x02), x = HIDUsage(0x01, 0x30), y = HIDUsage(0x01, 0x31)
+    static let finger = HIDUsage(0x0D, 0x22), tipPressure = HIDUsage(0x0D, 0x30), tipSwitch = HIDUsage(0x0D, 0x42)
+    static let contactID = HIDUsage(0x0D, 0x51)
+    /// Digitizer fields only a pen has: Invert, X and Y Tilt, Azimuth, Altitude, Twist, Secondary Tip
+    /// Switch, Barrel Switch, Eraser, Secondary Barrel Switch, Transducer Serial Number.
+    static let penOnly: Set<HIDUsage> = Set([0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x43, 0x44, 0x45, 0x5A, 0x5B].map { HIDUsage(0x0D, $0) })
+}
+
+/// A HID collection as the contact rule sees it: its usage, and the usages of the input fields
+/// directly in it (not in collections within it).
+struct HIDCollection {
+    let usage: HIDUsage
+    let inputs: Set<HIDUsage>
+}
+
+/// Whether a digitizer's collection holds one contact, whose Tip Switch, X and Y fill a slot of their
+/// own. A Finger collection (0x0D/0x22) always does, as every Windows multi-touch descriptor reports a
+/// contact in one. A few controllers label one wrongly: the Quanta 0408:3000 (Iiyama T2250MTS) puts its
+/// second contact, with Tip Switch, X and Y, in a collection with usage 0x01/0x42 (Generic Desktop Vz).
+/// So a collection with Tip Switch, X and Y directly in it holds a contact too, unless what it is says
+/// otherwise:
+///   - its usage is on the Digitizer page. Those name what they hold: Stylus and Puck (0x20, 0x21) are
+///     a pen and a puck, and Digitizer, Pen, Touch Screen and the like (0x01...0x0F) the whole device;
+///     a Touch Screen with Tip Switch, X and Y directly in it is a single-input report (Input Mode 1)
+///     of a touch its Finger collections report too.
+///   - it is a Pointer or Mouse (0x01/0x01, 0x01/0x02): a touchscreen's mouse emulation, the same
+///     touch again.
+///   - it has a field only a pen has (HIDUsage.penOnly), or Tip Pressure without Contact Identifier:
+///     a pen has one tip and no contact IDs, while Windows requires a Contact Identifier in every
+///     finger. In Range and Tip Pressure alone are no sign of a pen: some fingers report them too.
+/// Device classification is separate (TouchDevice.classify): only a digitizer with a Finger
+/// collection is read this way.
+func isContactCollection(_ c: HIDCollection) -> Bool {
+    if c.usage == .finger { return true }
+    guard c.usage.page != 0x0D, c.usage != .pointer, c.usage != .mouse,
+          c.inputs.isSuperset(of: [.tipSwitch, .x, .y]) else { return false }
+    let pen = !c.inputs.isDisjoint(with: HIDUsage.penOnly) || (c.inputs.contains(.tipPressure) && !c.inputs.contains(.contactID))
+    return !pen
+}
+
+/// The cookies of a digitizer service's contact collections. Contacts read from a collection other
+/// than Finger are logged, and so is a collection outside the Digitizer page that has Tip Switch, X
+/// and Y but is not read: either can explain a missing or extra finger.
+func findContactCollections(_ d: IOHIDDevice, _ label: String) -> Set<Int> {
+    let els = IOHIDDeviceCopyMatchingElements(d, nil, IOOptionBits(kIOHIDOptionsTypeNone)) as? [IOHIDElement] ?? []
+    let inputTypes = [kIOHIDElementTypeInput_Misc, kIOHIDElementTypeInput_Button, kIOHIDElementTypeInput_Axis, kIOHIDElementTypeInput_ScanCodes]
+    func usage(_ e: IOHIDElement) -> HIDUsage { HIDUsage(IOHIDElementGetUsagePage(e), IOHIDElementGetUsage(e)) }
+    var inputs: [Int: Set<HIDUsage>] = [:]   // by parent collection cookie
+    for e in els where inputTypes.contains(IOHIDElementGetType(e)) {
+        if let p = IOHIDElementGetParent(e) { inputs[Int(IOHIDElementGetCookie(p)), default: []].insert(usage(e)) }
+    }
+    var cookies = Set<Int>()
+    for e in els where IOHIDElementGetType(e) == kIOHIDElementTypeCollection {
+        let cookie = Int(IOHIDElementGetCookie(e)), c = HIDCollection(usage: usage(e), inputs: inputs[cookie] ?? [])
+        if isContactCollection(c) {
+            cookies.insert(cookie)
+            if c.usage != .finger { log("\(label): reads contacts from collection \(c.usage) (#\(cookie)) too, not only from Finger collections") }
+        } else if c.usage.page != 0x0D, c.inputs.isSuperset(of: [.tipSwitch, .x, .y]) {
+            log("\(label): collection \(c.usage) (#\(cookie)) has Tip Switch, X and Y, but is mouse emulation or a pen: not read as a contact")
+        }
+    }
+    return cookies
 }
 
 // MARK: registry
@@ -311,6 +387,7 @@ func attached(_ d: IOHIDDevice) {
         $0.raw == nil && $0.id == t.id && $0.location == t.location && $0.kind == t.kind && $0.serial == t.serial }) {
         devices[ObjectIdentifier(d)] = same
         same.services.append(d)
+        same.contactCollections.merge(t.contactCollections) { $1 }
         return
     }
     devices[ObjectIdentifier(d)] = t
@@ -320,6 +397,7 @@ func attached(_ d: IOHIDDevice) {
 func detached(_ d: IOHIDDevice) {
     guard let t = devices.removeValue(forKey: ObjectIdentifier(d)) else { return }
     t.services.removeAll { CFEqual($0, d) }
+    t.contactCollections[ObjectIdentifier(d)] = nil
     guard t.services.isEmpty else { return }   // another of its services remains
     if let s = t.seized { release(t, s) }
     gone(t)
@@ -334,7 +412,7 @@ func pruneDeadServices() {
         if let s = t.seized, !alive(s) { release(t, s) }
         let dead = t.services.filter { !alive($0) }
         guard !dead.isEmpty else { continue }
-        for d in dead { devices[ObjectIdentifier(d)] = nil }
+        for d in dead { devices[ObjectIdentifier(d)] = nil; t.contactCollections[ObjectIdentifier(d)] = nil }
         t.services.removeAll { !alive($0) }
         if t.services.isEmpty {
             for (k, v) in devices where v === t { devices[k] = nil }
@@ -367,8 +445,8 @@ func firstCopy(_ integer: Int, bytes: [UInt8], size: Int, count: Int, lo: Int, h
 }
 
 let valueCB: IOHIDValueCallback = { _, _, _, value in
-    let e = IOHIDValueGetElement(value)
-    guard let t = devices[ObjectIdentifier(IOHIDElementGetDevice(e))], t.kind != .notTouch else { return }
+    let e = IOHIDValueGetElement(value), service = ObjectIdentifier(IOHIDElementGetDevice(e))
+    guard let t = devices[service], t.kind != .notTouch else { return }
     let page = IOHIDElementGetUsagePage(e), usage = IOHIDElementGetUsage(e)
     let n = IOHIDValueGetIntegerValue(value), count = Int(IOHIDElementGetReportCount(e))
     let lo = IOHIDElementGetLogicalMin(e), hi = IOHIDElementGetLogicalMax(e)
@@ -385,8 +463,8 @@ let valueCB: IOHIDValueCallback = { _, _, _, value in
     let axis = Axis(v: Double(v), lo: Double(lo), hi: Double(hi))
     let key: Int
     switch t.kind {
-    case .multiTouch:   // one slot per contact collection: Finger, or another for some controllers (KnownDevices.swift)
-        guard let parent, isContactCollection(page: IOHIDElementGetUsagePage(parent), usage: IOHIDElementGetUsage(parent), on: t.id) else { return }
+    case .multiTouch:   // one slot per contact collection (isContactCollection)
+        guard let parent, t.contactCollections[service]?.contains(Int(IOHIDElementGetCookie(parent))) == true else { return }
         key = Int(IOHIDElementGetCookie(parent))
     case .singleTouch: key = 0
     case .notTouch: return
