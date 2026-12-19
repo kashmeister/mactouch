@@ -246,6 +246,72 @@ func runSelfTest() -> Never {
     expect(first(42 << 16, 0, size: 32, hi: 2624) == 42 << 16, "no bytes: the value as macOS gives it")
     expect(first(86443303, 4, size: Int(UInt32.max), count: 2, hi: 2624) == 86443303, "an absurd Report Size does not trap")
 
+    // Copies or a usage range: the report descriptor says which. Each layout is a Finger-like input
+    // item on Generic Desktop, 16-bit fields, report ID 1 unless given.
+    func layouts(_ items: [UInt8], report: UInt8 = 1) -> [InputUsage: FieldLayout] {
+        inputLayouts([0x05, 0x01, 0x85, report, 0x75, 0x10, 0x26, 0x40, 0x0A] + items)
+    }
+    func layout(_ l: [InputUsage: FieldLayout], _ usage: UInt32, report: UInt32 = 1, page: UInt32 = 1) -> FieldLayout? {
+        l[InputUsage(report: report, page: page, usage: usage)]
+    }
+    let elan = layouts([0x09, 0x30, 0x95, 0x02, 0x81, 0x02, 0x09, 0x31, 0x81, 0x02])   // X twice, then Y twice
+    expect(layout(elan, 0x30) == .copies && layout(elan, 0x31) == .copies, "Usage X, Report Count 2: copies (ELAN 04f3:5512)")
+    let range = layouts([0x19, 0x30, 0x29, 0x31, 0x95, 0x02, 0x81, 0x02])
+    expect(layout(range, 0x30) == .ownField && layout(range, 0x31) == .ownField, "Usage Minimum X, Usage Maximum Y: a field each")
+    let reversed = layouts([0x29, 0x31, 0x19, 0x30, 0x95, 0x02, 0x81, 0x02])
+    expect(layout(reversed, 0x30) == .ownField && layout(reversed, 0x31) == .ownField, "Usage Maximum before Usage Minimum")
+    let listed = layouts([0x09, 0x30, 0x09, 0x31, 0x95, 0x02, 0x81, 0x02])
+    expect(layout(listed, 0x30) == .ownField && layout(listed, 0x31) == .ownField, "Usage X, Usage Y, Report Count 2: a field each")
+    let leftOver = layouts([0x09, 0x30, 0x09, 0x31, 0x95, 0x03, 0x81, 0x02])
+    expect(layout(leftOver, 0x30) == .ownField && layout(leftOver, 0x31) == .copies, "the last usage listed takes the fields left over")
+    let rangeLast = layouts([0x09, 0x32, 0x19, 0x30, 0x29, 0x31, 0x95, 0x04, 0x81, 0x02])
+    expect(layout(rangeLast, 0x31) == .ownField && layout(rangeLast, 0x32) == .ownField, "a usage range last: still a field per usage")
+    let extended = layouts([0x0B, 0x30, 0x00, 0x01, 0x00, 0x05, 0x0D, 0x95, 0x02, 0x81, 0x02])
+    expect(layout(extended, 0x30) == .copies, "a 4-byte usage carries its own page")
+    let declaredPage = layouts([0x09, 0x30, 0x05, 0x0D, 0x95, 0x02, 0x81, 0x02])
+    expect(layout(declaredPage, 0x30) == .copies, "a usage's page is the one when it is declared")
+    let mixed = layouts([0x09, 0x30, 0x95, 0x02, 0x81, 0x02, 0x19, 0x30, 0x29, 0x31, 0x81, 0x02])
+    expect(layout(mixed, 0x30) == .both, "declared both ways in one report: both")
+    let twoReports = inputLayouts([0x05, 0x01, 0x75, 0x10, 0x85, 0x01, 0x09, 0x30, 0x95, 0x02, 0x81, 0x02,
+                                   0x85, 0x02, 0x19, 0x30, 0x29, 0x31, 0x81, 0x02])
+    expect(layout(twoReports, 0x30, report: 1) == .copies && layout(twoReports, 0x30, report: 2) == .ownField, "each report ID on its own")
+    let pushed = layouts([0x95, 0x02, 0xA4, 0x05, 0x0D, 0x95, 0x01, 0xB4, 0x09, 0x30, 0x81, 0x02])
+    expect(layout(pushed, 0x30) == .copies, "Pop restores the page and count Push saved")
+    let notData = layouts([0x09, 0x30, 0x95, 0x02, 0x81, 0x03, 0x09, 0x31, 0x81, 0x00, 0x09, 0x30, 0xB1, 0x02])
+    expect(notData.isEmpty, "padding, arrays and features declare no input fields")
+    expect(layouts([0x09, 0x30, 0x95, 0x02, 0x81]).isEmpty && layouts([0xFE, 0x40]).isEmpty, "a cut-off descriptor does not trap")
+    expect(inputLayouts([]).isEmpty, "no descriptor: no layouts")
+    // Hostile descriptors: usage ranges of 2^48 usages (Usage Page 0xFFFFFFFF) whose sizes add up past
+    // Int.max (with the parser's limit lifted, as the limit alone keeps the sum short of it), and a range
+    // of 2^32 usages, are counted without trapping and noted 256 usages at most.
+    let huge = inputLayouts([0x95, 0x02, 0x07, 0xFF, 0xFF, 0xFF, 0xFF] + Array(repeating: [0x1B, 0, 0, 0, 0, 0x29, 0xFF], count: 40000).joined()
+                            + [0x0B, 0x30, 0x00, 0x01, 0x00, 0x81, 0x02], limit: 100_000)
+    expect(huge.count == 257 && layout(huge, 0x30, report: 0) == .ownField, "ranges adding up past Int.max: no trap, and no fields left for X")
+    expect(inputLayouts([0x95, 0x02, 0x1B, 0, 0, 0, 0, 0x2B, 0xFF, 0xFF, 0xFF, 0xFF, 0x81, 0x02]).count == 256, "a range of 2^32 usages: 256 noted")
+    // At 4096 usages the parser stops; what it recorded before keeps its kind, the rest reads unknown.
+    let many = inputLayouts([0x05, 0x01, 0x95, 0x01] + (0..<5000).flatMap { [0x0A, UInt8($0 & 0xFF), UInt8($0 >> 8), 0x81, 0x02] as [UInt8] })
+    expect(many.count == 4096 && layout(many, 0, report: 0) == .ownField && layout(many, 4095, report: 0) == .ownField && layout(many, 4096, report: 0) == nil,
+           "5000 usages: 4096 recorded, the rest unknown")
+    let piled = inputLayouts([0x05, 0x01, 0x95, 0x02, 0x09, 0x30, 0x81, 0x02] + Array(repeating: [0x09, 0x31], count: 10000).joined() + [0x81, 0x02])
+    expect(piled.count == 1 && layout(piled, 0x30, report: 0) == .copies, "10000 usages in one item: stopped there, X before it kept")
+    let pushes = inputLayouts([0x05, 0x01, 0x95, 0x02, 0x09, 0x30, 0x81, 0x02] + Array(repeating: 0xA4, count: 10000) + [0x09, 0x31, 0x81, 0x02])
+    expect(pushes.count == 1 && layout(pushes, 0x31, report: 0) == nil, "10000 Pushes: stopped there, no trap")
+    // A range field of 0...200 in 16 bits sending 261 (0x0105) would unpack to 5 by the range alone;
+    // with the descriptor saying it is a field of its own, it stays 261.
+    let gap = (v: 0x0105, bytes: le(0x0105, 2))
+    expect(outOfRangeValue(gap.v, bytes: gap.bytes, size: 16, count: 2, lo: 0, hi: 200, layout: .unknown) == 5, "no descriptor: the range decides")
+    expect(outOfRangeValue(gap.v, bytes: gap.bytes, size: 16, count: 2, lo: 0, hi: 200, layout: .ownField) == 261, "a field of its own is never unpacked")
+    expect(outOfRangeValue(86443303, bytes: le(86443303, 4), size: 32, count: 2, lo: 0, hi: 2624, layout: .copies) == 1319, "declared copies: the first")
+    expect(outOfRangeValue(86443303, bytes: le(86443303, 4), size: 32, count: 2, lo: 0, hi: 2624, layout: .both) == 1319, "declared both ways: the range decides")
+    let unpacked = outOfRangeNote("X", raw: 86443303, bytes: le(86443303, 4), used: 1319, size: 32, count: 2, lo: 0, hi: 2624, layout: .copies)
+    expect(unpacked.hasPrefix("X arrives as 2 packed copies (raw 0x05270527, report size 32, range 0...2624; the descriptor sends it 2 times); using the first, 1319."),
+           "the log line for copies: \(unpacked)")
+    let leftAlone = outOfRangeNote("Y", raw: 261, bytes: le(261, 2), used: 261, size: 16, count: 2, lo: 0, hi: 200, layout: .ownField)
+    expect(leftAlone.hasPrefix("Y sent 261 (raw 0x0105), outside its range 0...200 (report count 2, report size 16;") && leftAlone.contains("left as is."),
+           "the log line for a value left as is: \(leftAlone)")
+    let long = outOfRangeNote("X", raw: -1, bytes: Array(1...64), used: -1, size: 512, count: 64, lo: 0, hi: 255, layout: .unknown)
+    expect(long.contains("(raw 0x…0807060504030201)"), "a long value's raw bytes: the low 8 only")
+
     // Report layouts against their recorded samples.
     for k in knownControllers {
         guard let raw = k.raw else { continue }
