@@ -145,7 +145,10 @@ func register(_ t: TouchDevice) {
     } else {
         t.profile = newProfile(for: t)
     }
-    if t.kind == .multiTouch && t.mode != .ignore && !checkOnly { enableMultiTouchMode(t) }   // Not a Touchscreen: send it nothing
+    // Not a Touchscreen: send it nothing. A device MacTouch takes from macOS is reconfigured on rawQueue
+    // as it attaches, so its HID service, if one appears first, is not sent feature requests either.
+    let taken = rawInterfaces.contains { $0.id == t.id && $0.takeDevice }
+    if t.kind == .multiTouch && t.mode != .ignore && !taken && !checkOnly { enableMultiTouchMode(t) }
     refreshDisplays()
     log("attached \(t.label): \(t.role == .notTouch ? "not used" : t.role.label), profile \(t.profile ?? "-")"
         + (t.display.map { " on \(displayName($0))" } ?? ""))
