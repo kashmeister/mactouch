@@ -140,7 +140,7 @@ func runSelfTest() -> Never {
     expect(zoomAnchor(touchDown: 100, now: 82) == 100, "pinching in too")
     expect(zoomAnchor(touchDown: 2, now: 40) == 20, "a spread near 0 at touch-down: the first step only doubles")
     // A two-finger tap: still, then one finger's lift-off jump on its last report.
-    for jump in [15.0, 22.0] {
+    for jump in [18.0, 22.0] {
         expect(twoFingers(reports: 6) { i in fingers(0, 0, i == 6 ? jump : 0, 0) }.0 == .undecided, "two-finger tap with a \(Int(jump)) pt lift-off jump")
     }
 
