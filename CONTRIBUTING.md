@@ -89,9 +89,10 @@ Switch (`0x0D/0x42`), X (`0x01/0x30`) and Y (`0x01/0x31`). Rotated or mirrored a
 display rotation or `--flip-x`, `--flip-y`, `--swap`, and offsets with the calibration wizard. A
 contact in a wrongly labelled collection (the Quanta `0408:3000` puts its second one in `0x01/0x42`)
 is read too, if Tip Switch, X and Y are directly in it and it is not on the Digitizer page, not a
-Pointer or Mouse, and has no field only a pen has; `isContactCollection` in `Touchscreens.swift` has
-the rule, and the log says at attach which such collections a screen is read from. Other deviations
-need a code change in `valueCB`: open an issue with the log.
+Pointer or Mouse, and not a pen (a pen-only field or Tip Pressure, without a Contact Identifier);
+`contactRejection` in `Touchscreens.swift` has the rule, and the log says at attach which such
+collections a screen is read from, or why one with Tip Switch, X and Y is not. Other deviations need
+a code change in `valueCB`: open an issue with the log.
 
 ### 3. An interface without a driver: capture its reports
 

@@ -125,9 +125,11 @@ struct HIDUsage: Hashable, CustomStringConvertible {
     static let pointer = HIDUsage(0x01, 0x01), mouse = HIDUsage(0x01, 0x02), x = HIDUsage(0x01, 0x30), y = HIDUsage(0x01, 0x31)
     static let finger = HIDUsage(0x0D, 0x22), tipPressure = HIDUsage(0x0D, 0x30), tipSwitch = HIDUsage(0x0D, 0x42)
     static let contactID = HIDUsage(0x0D, 0x51)
-    /// Digitizer fields only a pen has: Invert, X and Y Tilt, Azimuth, Altitude, Twist, Secondary Tip
-    /// Switch, Barrel Switch, Eraser, Secondary Barrel Switch, Transducer Serial Number.
-    static let penOnly: Set<HIDUsage> = Set([0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x43, 0x44, 0x45, 0x5A, 0x5B].map { HIDUsage(0x0D, $0) })
+    /// Digitizer fields only a pen has, by usage on the Digitizer page. Azimuth (0x3F) is not one:
+    /// Windows and Linux also read it as a finger's orientation.
+    static let penOnly: [UInt32: String] = [0x3C: "Invert", 0x3D: "X Tilt", 0x3E: "Y Tilt", 0x40: "Altitude", 0x41: "Twist",
+                                            0x43: "Secondary Tip Switch", 0x44: "Barrel Switch", 0x45: "Eraser",
+                                            0x5A: "Secondary Barrel Switch", 0x5B: "Transducer Serial Number"]
 }
 
 /// A HID collection as the contact rule sees it: its usage, and the usages of the input fields
@@ -138,49 +140,76 @@ struct HIDCollection {
 }
 
 /// Whether a digitizer's collection holds one contact, whose Tip Switch, X and Y fill a slot of their
-/// own. A Finger collection (0x0D/0x22) always does, as every Windows multi-touch descriptor reports a
-/// contact in one. A few controllers label one wrongly: the Quanta 0408:3000 (Iiyama T2250MTS) puts its
-/// second contact, with Tip Switch, X and Y, in a collection with usage 0x01/0x42 (Generic Desktop Vz).
-/// So a collection with Tip Switch, X and Y directly in it holds a contact too, unless what it is says
-/// otherwise:
+/// own: whether contactRejection finds no reason it does not.
+func isContactCollection(_ c: HIDCollection) -> Bool { contactRejection(c) == nil }
+
+/// Why a collection holds no contact, or nil if it holds one. A Finger collection (0x0D/0x22) always
+/// does, as every Windows multi-touch descriptor reports a contact in one. A few controllers label one
+/// wrongly: the Quanta 0408:3000 (Iiyama T2250MTS) puts its second contact, with Tip Switch, X and Y,
+/// in a collection with usage 0x01/0x42 (Generic Desktop Vz). So a collection with Tip Switch, X and Y
+/// directly in it holds a contact too, unless what it is says otherwise:
 ///   - its usage is on the Digitizer page. Those name what they hold: Stylus and Puck (0x20, 0x21) are
 ///     a pen and a puck, and Digitizer, Pen, Touch Screen and the like (0x01...0x0F) the whole device;
 ///     a Touch Screen with Tip Switch, X and Y directly in it is a single-input report (Input Mode 1)
 ///     of a touch its Finger collections report too.
 ///   - it is a Pointer or Mouse (0x01/0x01, 0x01/0x02): a touchscreen's mouse emulation, the same
 ///     touch again.
-///   - it has a field only a pen has (HIDUsage.penOnly), or Tip Pressure without Contact Identifier:
-///     a pen has one tip and no contact IDs, while Windows requires a Contact Identifier in every
-///     finger. In Range and Tip Pressure alone are no sign of a pen: some fingers report them too.
+///   - it has no Contact Identifier (0x0D/0x51) and either a field only a pen has (HIDUsage.penOnly)
+///     or Tip Pressure. Windows requires a Contact Identifier in every finger and a pen has none, so
+///     with one the collection is a finger whatever else it reports. In Range is no sign of a pen.
 /// Device classification is separate (TouchDevice.classify): only a digitizer with a Finger
 /// collection is read this way.
-func isContactCollection(_ c: HIDCollection) -> Bool {
-    if c.usage == .finger { return true }
-    guard c.usage.page != 0x0D, c.usage != .pointer, c.usage != .mouse,
-          c.inputs.isSuperset(of: [.tipSwitch, .x, .y]) else { return false }
-    let pen = !c.inputs.isDisjoint(with: HIDUsage.penOnly) || (c.inputs.contains(.tipPressure) && !c.inputs.contains(.contactID))
-    return !pen
+func contactRejection(_ c: HIDCollection) -> String? {
+    if c.usage == .finger { return nil }
+    guard c.inputs.isSuperset(of: [.tipSwitch, .x, .y]) else { return "no Tip Switch, X and Y directly in it" }
+    if c.usage.page == 0x0D { return "a Digitizer page usage other than Finger" }
+    if c.usage == .pointer || c.usage == .mouse { return "a \(c.usage == .mouse ? "Mouse" : "Pointer") collection: mouse emulation" }
+    if c.inputs.contains(.contactID) { return nil }
+    let pen = c.inputs.filter { $0.page == 0x0D }.compactMap { HIDUsage.penOnly[$0.usage] }.sorted()
+    if !pen.isEmpty { return "a pen field (\(pen.joined(separator: ", "))) and no Contact Identifier" }
+    if c.inputs.contains(.tipPressure) { return "Tip Pressure and no Contact Identifier, as a pen" }
+    return nil
+}
+
+/// A HID element as the collection walk sees it: its cookie, its parent collection's cookie, what
+/// kind of element it is and its usage.
+struct HIDElementInfo {
+    enum Kind { case collection, input, other }
+    let cookie: Int, parent: Int?, kind: Kind, usage: HIDUsage
+}
+
+/// Every collection among a service's elements, by cookie, with the input fields directly in it.
+func hidCollections(_ els: [HIDElementInfo]) -> [Int: HIDCollection] {
+    var inputs: [Int: Set<HIDUsage>] = [:]   // by parent collection cookie
+    for e in els where e.kind == .input {
+        if let p = e.parent { inputs[p, default: []].insert(e.usage) }
+    }
+    var out: [Int: HIDCollection] = [:]
+    for e in els where e.kind == .collection { out[e.cookie] = HIDCollection(usage: e.usage, inputs: inputs[e.cookie] ?? []) }
+    return out
 }
 
 /// The cookies of a digitizer service's contact collections. Contacts read from a collection other
 /// than Finger are logged, and so is a collection outside the Digitizer page that has Tip Switch, X
-/// and Y but is not read: either can explain a missing or extra finger.
+/// and Y but is not read, with the reason: either can explain a missing or extra finger.
 func findContactCollections(_ d: IOHIDDevice, _ label: String) -> Set<Int> {
     let els = IOHIDDeviceCopyMatchingElements(d, nil, IOOptionBits(kIOHIDOptionsTypeNone)) as? [IOHIDElement] ?? []
     let inputTypes = [kIOHIDElementTypeInput_Misc, kIOHIDElementTypeInput_Button, kIOHIDElementTypeInput_Axis, kIOHIDElementTypeInput_ScanCodes]
-    func usage(_ e: IOHIDElement) -> HIDUsage { HIDUsage(IOHIDElementGetUsagePage(e), IOHIDElementGetUsage(e)) }
-    var inputs: [Int: Set<HIDUsage>] = [:]   // by parent collection cookie
-    for e in els where inputTypes.contains(IOHIDElementGetType(e)) {
-        if let p = IOHIDElementGetParent(e) { inputs[Int(IOHIDElementGetCookie(p)), default: []].insert(usage(e)) }
+    let infos = els.map { e in
+        let type = IOHIDElementGetType(e)
+        return HIDElementInfo(cookie: Int(IOHIDElementGetCookie(e)), parent: IOHIDElementGetParent(e).map { Int(IOHIDElementGetCookie($0)) },
+                              kind: type == kIOHIDElementTypeCollection ? .collection : inputTypes.contains(type) ? .input : .other,
+                              usage: HIDUsage(IOHIDElementGetUsagePage(e), IOHIDElementGetUsage(e)))
     }
     var cookies = Set<Int>()
-    for e in els where IOHIDElementGetType(e) == kIOHIDElementTypeCollection {
-        let cookie = Int(IOHIDElementGetCookie(e)), c = HIDCollection(usage: usage(e), inputs: inputs[cookie] ?? [])
-        if isContactCollection(c) {
+    for (cookie, c) in hidCollections(infos).sorted(by: { $0.key < $1.key }) {
+        if let why = contactRejection(c) {
+            if c.usage.page != 0x0D, c.inputs.isSuperset(of: [.tipSwitch, .x, .y]) {
+                log("\(label): collection \(c.usage) (#\(cookie)) has Tip Switch, X and Y, but is not read as a contact: \(why)")
+            }
+        } else {
             cookies.insert(cookie)
             if c.usage != .finger { log("\(label): reads contacts from collection \(c.usage) (#\(cookie)) too, not only from Finger collections") }
-        } else if c.usage.page != 0x0D, c.inputs.isSuperset(of: [.tipSwitch, .x, .y]) {
-            log("\(label): collection \(c.usage) (#\(cookie)) has Tip Switch, X and Y, but is mouse emulation or a pen: not read as a contact")
         }
     }
     return cookies
