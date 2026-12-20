@@ -653,6 +653,13 @@ func runSelfTest() -> Never {
            "a report ends with the log's last 200 lines: \(reportLines.last ?? "")")
     expect(problemReport(check: "/Users/ann2/x /Users/ann.b", log: "", home: "/Users/ann").contains("/Users/ann2/x /Users/ann.b"),
            "another user's folder whose name starts the same stays as it is")
+    let masked = problemReport(check: "2: 0x1e6d:0x7717:0x669fe\nprofile display 0x614:0x4778:0x2",
+                               log: "display 0x614:0x4778:0x2 not connected\nrid=0x1 0x52:0x2", home: "/Users/ann")
+    expect(masked.contains("2: 0x1e6d:0x7717:serial-") && masked.contains("display 0x614:0x4778:serial-")
+           && !masked.contains("669fe") && !masked.contains("0x4778:0x2") && masked.contains("0x52:0x2"),
+           "display serial numbers are replaced, other hex is not: \(masked)")
+    let serials = Set(masked.components(separatedBy: CharacterSet(charactersIn: " \n")).filter { $0.contains("serial-") })
+    expect(serials.count == 2, "each display keeps its own serial label: \(serials)")
     let form = URLComponents(url: bugFormURL(), resolvingAgainstBaseURL: false)
     let fields = Dictionary(uniqueKeysWithValues: (form?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
     expect(form?.path == "/kashmeister/mactouch/issues/new" && fields["template"] == "bug.yml"

@@ -46,7 +46,7 @@ func printCheck() -> Never {
     let im = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)
     print("Input Monitoring: \(im == kIOHIDAccessTypeGranted ? "granted" : im == kIOHIDAccessTypeDenied ? "denied" : "not decided")")
     print("Accessibility: \(AXIsProcessTrusted() ? "granted" : "missing")")
-    print("(run from a terminal, permissions are the terminal's; the log is authoritative)")
+    if isatty(1) != 0 { print("(run from a terminal, permissions are the terminal's; the log is authoritative)") }
     print("settings: \(cfg)")
     exit(0)
 }

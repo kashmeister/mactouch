@@ -50,7 +50,8 @@ let macModel: String = {
 let versionLine = "MacTouch \(appVersion), \(osVersion), \(macModel)"
 
 /// A problem report to paste into an issue: the version line, --check's output and the log's last
-/// lines, with the home folder written as ~ so that the report does not name the user.
+/// lines, with the home folder written as ~ so that the report does not name the user, and each
+/// display's serial number as serial-1, serial-2... (still telling displays apart, see spec(of:)).
 func problemReport(check: String, log: String, lines: Int = 200, home: String = NSHomeDirectory()) -> String {
     var all = log.split(separator: "\n", omittingEmptySubsequences: false)
     while all.last?.isEmpty == true { all.removeLast() }
@@ -65,9 +66,19 @@ func problemReport(check: String, log: String, lines: Int = 200, home: String = 
     \(last)
     """
     // The home folder only where a path continues or ends, not inside a longer name.
-    guard home.count > 1 else { return text }
-    return text.replacingOccurrences(of: NSRegularExpression.escapedPattern(for: home) + "(?![\\w.-])",
-                                     with: "~", options: .regularExpression)
+    var out = home.count > 1
+        ? text.replacingOccurrences(of: NSRegularExpression.escapedPattern(for: home) + "(?![\\w.-])",
+                                    with: "~", options: .regularExpression)
+        : text
+    let serial = try! NSRegularExpression(pattern: "\\b(0x[0-9a-f]+:0x[0-9a-f]+):(0x[0-9a-f]+)\\b")
+    var labels: [String: String] = [:]
+    for m in serial.matches(in: out, range: NSRange(out.startIndex..., in: out)).reversed() {
+        let s = String(out[Range(m.range(at: 2), in: out)!])
+        let label = labels[s] ?? "serial-\(labels.count + 1)"
+        labels[s] = label
+        out.replaceSubrange(Range(m.range(at: 2), in: out)!, with: label)
+    }
+    return out
 }
 
 /// The bug report form, with the fields MacTouch knows filled in.

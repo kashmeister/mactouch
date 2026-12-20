@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var item: NSStatusItem!
     var lastApp: NSRunningApplication?   // the app in front before the menu opened
     var axTimer: Timer?
+    var reporting = false   // a problem report is being made or its alert is open
 
     func applicationDidFinishLaunching(_ n: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -402,17 +403,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The version, --check and the log's end on the clipboard, then the bug report form, for the user
     /// to paste into, read over and send.
     @objc func reportProblem(_ s: NSMenuItem) {
+        guard !reporting else { return }
+        reporting = true
         DispatchQueue.global().async {
             let report = problemReport(check: checkOutput(), log: fileTail(logPath) ?? "(no log yet)")
-            DispatchQueue.main.async {
+            // Not DispatchQueue.main: a modal alert run from a main-queue block holds the main queue
+            // until it closes, and touches reach the gesture engine through it, so touch would stop.
+            RunLoop.main.perform(inModes: [.common]) {
+                defer { self.reporting = false }
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(report, forType: .string)
                 NSApp.activate(ignoringOtherApps: true)
                 let a = NSAlert()
                 a.messageText = "A problem report is on the clipboard"
                 a.informativeText = "It has MacTouch's version, what --check sees and the last 200 lines of the log, "
-                    + "with your home folder written as ~. Paste it into the form's Log field, read it over, "
-                    + "and say what happened."
+                    + "with your home folder as ~ and display serial numbers replaced. The log names the apps "
+                    + "you touched. Paste it into the form's Log field, read it over, and say what happened."
                 a.addButton(withTitle: "Open the Form")
                 a.addButton(withTitle: "Cancel")
                 if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(bugFormURL()) }
