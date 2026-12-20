@@ -63,8 +63,9 @@ Connect it and run `MacTouch --check`.
 
 - **Listed as multi-touch or single touch** (or as `known controller connected` for one in
   `KnownDevices.swift`): it probably works already. Pair it when MacTouch asks
-  (touch the orange target), then try the gestures. Please open an issue saying it works, with the
-  `--check` lines for it, so it can be added to the README.
+  (touch the orange target), then try the gestures. Please open a
+  [screen report](https://github.com/kashmeister/mactouch/issues/new?template=screen-report.yml)
+  saying it works, so it can be added to [docs/HARDWARE.md](docs/HARDWARE.md).
 - **Listed as single touch, but the controller is a multi-touch screen on Windows:** it may also have
   a multi-touch mode that macOS has no driver for. Look for other USB IDs under the same hub
   (`ioreg -p IOUSB -w0`), especially right after it powers up.
@@ -180,7 +181,8 @@ today's behaviour, and add samples that cover it.
 ## Pull requests
 
 - One topic per pull request, with the `--check` output and log lines that show it working.
-- Update the README (hardware table, menu table, options) when behaviour changes.
+- Update the README (menu table, options) and [docs/HARDWARE.md](docs/HARDWARE.md) when behaviour
+  changes.
 - Read [docs/DECISIONS.md](docs/DECISIONS.md) before changing an area it covers, and add an entry
   when a change rejects a plausible alternative or adds a device-specific rule.
 - Keep the style: small functions, comments that say why rather than what, plain Swift in Swift 5 mode
@@ -190,8 +192,9 @@ today's behaviour, and add samples that cover it.
 
 ## Reporting a problem
 
-Open an issue with your Mac model and macOS version, the screen's make and model, `MacTouch --check`
-output, and the relevant lines of `~/Library/Logs/MacTouch.log`. For touch problems, a few seconds
-of `MacTouch --probe --raw` output helps most.
+Open a [bug report](https://github.com/kashmeister/mactouch/issues/new?template=bug.yml), or a
+[screen report](https://github.com/kashmeister/mactouch/issues/new?template=screen-report.yml) for
+how a screen works; the forms ask for what helps. For touch problems, a few seconds of
+`MacTouch --probe --raw` output helps most.
 
 By contributing you agree to license your work under the project's MIT license.

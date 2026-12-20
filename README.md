@@ -16,16 +16,11 @@ How it reads each controller, and the exact gesture rules:
 
 ## Hardware
 
-Known to work:
-
-| Screen | Controller, USB ID | Kind | Gestures |
-|---|---|---|---|
-| Wisecoco 3840 × 1100 bar display | ILITEK, `222a:0001`, 10 contacts | HID multi-touch digitizer | All |
-| CX158 portable monitor (sold as the UPERFECT 14" OLED 3K, among others) | `eeef:2828` in digitizer mode, 10 contacts | Multi-touch interface macOS attaches no driver to | All |
-| CX158 in mouse mode | `0416:c169` | Single-touch screen that presents an absolute-position mouse | One finger: tap, drag, hold, one-finger scroll |
-| CX156A portable monitor ("MTouch") | `0416:c168` in digitizer mode, `0416:c169` in mouse mode, 10 contacts | Digitizer that falls back to mouse mode once macOS's HID driver reads it | All |
-| Iiyama ProLite T2250MTS | Quanta, `0408:3000` | HID multi-touch digitizer, second contact outside the usual Finger collection | Pinch to zoom reported working |
-| UPERFECT 15.6" portable touch display (PDS-565) | Hotlotus, `0712:0010` | Digitizer that emulates a mouse until its Contact Count Maximum is read | Reported working with that read done by hand; MacTouch doing it itself is not yet tested |
+Screens known to work include the Wisecoco 3840 × 1100 bar display, the CX158 and CX156A portable
+monitors and the Iiyama ProLite T2250MTS. The [hardware list](docs/HARDWARE.md) has every screen
+reported so far, with its USB ID and status; add yours with a
+[screen report](https://github.com/kashmeister/mactouch/issues/new?template=screen-report.yml).
+A CX158 in mouse mode is single touch: tap, drag, hold and one-finger scroll.
 
 The CX158 comes up in either mode; the CX156A always powers up in digitizer mode, and stays there
 as long as MacTouch takes it before macOS's HID driver reads it. Details per kind:
