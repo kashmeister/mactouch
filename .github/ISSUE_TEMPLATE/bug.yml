@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in MacTouch doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Connect the screen
+        2. Two-finger scroll in Safari
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log excerpt
+      description: The lines from `~/Library/Logs/MacTouch.log` around the problem. For touch problems, a few seconds of `MacTouch --probe --raw` output helps too.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: MacTouch version or commit
+      description: "`brew list --versions mactouch`, or `git rev-parse --short HEAD` if you built it from a clone."
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+    validations:
+      required: true
+  - type: input
+    id: screen
+    attributes:
+      label: Screen make and model
+      description: With its USB VID:PID if you know it (`MacTouch --check` shows it).
