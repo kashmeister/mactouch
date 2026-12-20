@@ -19,4 +19,6 @@ rsvg-convert -w 36 -h 36 menubar.svg -o "$OUT/MenuBarIcon@2x.png"
 # The README header (light and dark page) and GitHub's social preview, uploaded by hand.
 cp logo-light.svg logo-dark.svg "$MEDIA/"
 rsvg-convert -w 1280 -h 640 social-preview.svg -o "$MEDIA/social-preview.png"
+# The app icon as a PNG, for catalogs that list MacTouch.
+rsvg-convert -w 512 -h 512 icon.svg -o "$MEDIA/icon.png"
 echo "icons and logos written"
