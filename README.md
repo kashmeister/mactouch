@@ -99,6 +99,14 @@ be changed later from the menu bar.
 
 ## Usage
 
+<p align="center">
+  <img src="docs/media/piano-loop.gif" width="420"
+       alt="A finger slides along an on-screen piano on a touch screen; the key under it lights up">
+  <br>
+  <sub>Touch tracking in Music mode, one of MacTouch's extras: the key under the finger lights as it
+  slides. MacTouch itself is a touchscreen driver.</sub>
+</p>
+
 ### Gestures
 
 | Gesture | Default | With one-finger scroll |
