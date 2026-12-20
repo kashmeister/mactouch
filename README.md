@@ -1,4 +1,9 @@
-# MacTouch
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/logo-dark.svg">
+    <img src="docs/media/logo-light.svg" alt="MacTouch" width="290">
+  </picture>
+</h1>
 
 A touchscreen driver for macOS. Touch screen monitors that work on Windows without a driver do
 nothing on a Mac, or move the pointer on the wrong display; MacTouch, a menu bar app, makes them

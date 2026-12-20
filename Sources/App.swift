@@ -6,6 +6,18 @@ import IOKit.hid
 /// Redraws the menu bar icon and tooltip after the touchscreens or permissions changed.
 func refreshStatusIcon() { (NSApp.delegate as? AppDelegate)?.updateIcon() }
 
+/// The menu bar icon: the pointer in the hold ring, black and transparent so that macOS colours it as
+/// a template image (Resources/MenuBarIcon.png, drawn from Resources/src/menubar.svg). Run outside the
+/// app bundle, where there is no Resources folder, the hand symbol.
+let menuBarIcon: NSImage? = {
+    guard let img = Bundle.main.image(forResource: "MenuBarIcon") else {
+        return NSImage(systemSymbolName: "hand.point.up.left", accessibilityDescription: "MacTouch")
+    }
+    img.size = NSSize(width: 18, height: 18)
+    img.isTemplate = true
+    img.accessibilityDescription = "MacTouch"
+    return img
+}()
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var item: NSStatusItem!
     var lastApp: NSRunningApplication?   // the app in front before the menu opened
@@ -120,9 +132,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func updateIcon() {
         let ok = statusLines.contains { $0.hasPrefix("Touch active") }
-        let img = NSImage(systemSymbolName: ok ? "hand.point.up.left" : "hand.raised.slash", accessibilityDescription: "MacTouch")
-        img?.isTemplate = true
-        item?.button?.image = img
+        item?.button?.image = menuBarIcon
+        item?.button?.appearsDisabled = !ok   // greyed until touch works; the tooltip and menu say why
         item?.button?.toolTip = "MacTouch: " + status
     }
 

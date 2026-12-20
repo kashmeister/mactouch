@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -660,6 +661,13 @@ func runSelfTest() -> Never {
            "display serial numbers are replaced, other hex is not: \(masked)")
     let serials = Set(masked.components(separatedBy: CharacterSet(charactersIn: " \n")).filter { $0.contains("serial-") })
     expect(serials.count == 2, "each display keeps its own serial label: \(serials)")
+    if Bundle.main.bundleURL.pathExtension == "app" {
+        let reps = Bundle.main.image(forResource: "MenuBarIcon")?.representations.map(\.pixelsWide) ?? []
+        expect(Set(reps) == [18, 36] && menuBarIcon?.isTemplate == true && menuBarIcon?.size == NSSize(width: 18, height: 18),
+               "the bundle's menu bar icon has 1x and 2x pixels and is a template: \(reps)")
+        expect(Bundle.main.infoDictionary?["CFBundleIconFile"] as? String == "AppIcon"
+               && Bundle.main.url(forResource: "AppIcon", withExtension: "icns") != nil, "the bundle has its app icon")
+    }
     let form = URLComponents(url: bugFormURL(), resolvingAgainstBaseURL: false)
     let fields = Dictionary(uniqueKeysWithValues: (form?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
     expect(form?.path == "/kashmeister/mactouch/issues/new" && fields["template"] == "bug.yml"

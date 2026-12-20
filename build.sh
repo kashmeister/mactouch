@@ -19,7 +19,9 @@ case "$ARCH" in
     *) echo "unknown architecture $ARCH: use arm64, x86_64 or universal" >&2; exit 2 ;;
 esac
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Library/LaunchAgents"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Library/LaunchAgents" "$APP/Contents/Resources"
+# The app and menu bar icons, drawn from Resources/src (see make.sh there).
+cp Resources/AppIcon.icns Resources/MenuBarIcon.png Resources/MenuBarIcon@2x.png "$APP/Contents/Resources/"
 SLICES=()
 for a in $ARCHS; do
     swiftc -O -swift-version 5 -target "$a-apple-macos$MIN_MACOS" -o "build/MacTouch-$a" Sources/*.swift
@@ -36,6 +38,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>local.mactouch</string>
     <key>CFBundleName</key>
     <string>MacTouch</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>MacTouch</string>
     <key>CFBundlePackageType</key>
