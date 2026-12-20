@@ -53,8 +53,9 @@ report a screen that works.
 macOS has no touchscreen support. A HID multi-touch digitizer is claimed by the generic HID driver,
 but touches go nowhere: the pointer does not move and nothing clicks. Screens that emulate a mouse do
 move the pointer, but on the wrong display whenever there is more than one. Other drivers fix the
-first case (see [Alternatives](#alternatives)); this one handles all three in about 3,900 lines of
-Swift, with per-app behaviour, two-finger scrolling, calibration and per-screen settings.
+first case (see [Alternatives](#alternatives)); this one handles all three in about 5,600 lines of
+Swift (4,900 without its self-test), with per-app behaviour, two-finger scrolling, calibration and
+per-screen settings.
 
 ## How it works
 
@@ -78,10 +79,10 @@ events with CGEvent:
   macOS's HID driver reads it, like the CX158 and the CX156A, MacTouch also takes the whole USB
   device from macOS the moment it appears and configures it without interface drivers, so that
   driver never gets to it. Configuring the device again removes any drivers already on the
-  interfaces; a device that refuses is unconfigured and configured again (the CX156A refuses a
-  configuration right after being unconfigured, so this order is not the first). For the CX158: report ID 1, ten 5-byte contact slots (finger-down bit, contact ID, X
-  0–32767, Y 0–20479) and the contact count. The CX156A uses the same layout with X 0–1920 and Y
-  0–1080.
+  interfaces; a device that refuses is unconfigured and configured again. The configuration is tried
+  first because the CX156A refuses one right after being unconfigured. For the CX158:
+  report ID 1, ten 5-byte contact slots (finger-down bit, contact ID, X 0–32767, Y 0–20479) and the
+  contact count. The CX156A uses the same layout with X 0–1920 and Y 0–1080.
 
 Only one screen drives the gestures at a time: the one whose touch starts while nothing else is
 touched.
@@ -147,16 +148,16 @@ Scrolls carry a trackpad's phases (began, changed, ended, then momentum), so app
 trackpad scrolls: lists stretch at their ends and spring back, and a scroll and its momentum stay
 with the window they started in.
 
-Some panels report out of step with the display, such as the ELAN `04f3:5512` at about 89 Hz
-against a 60 or 120 Hz display: each report's move lands in whichever frame it falls in, so a scroll
-or zoom moves in uneven steps. **Smooth Scroll and Zoom** makes them follow the fingers a little
-behind instead, interpolated between reports and sampled a whole number of times per display frame,
-at least twice (240 times a second on a 60 or 120 Hz display, twice the refresh above that). The delay is a quarter more than the
-screen's report interval, measured while you touch it: 14 ms at 89 Hz, 17 ms at 75 Hz, 21 ms at
-60 Hz (8 to 25 ms; 12 ms until it is known), plus up to 4 ms for the sampling. That latency is why
-it is off by default: a screen that reports in step with its display gains nothing from it. As the
-fingers lift, the scroll or zoom follows them to where they lifted over the next few samples, then
-ends (and a scroll's momentum starts).
+Some panels report out of step with the display, such as the ELAN `04f3:5512` at about 89 Hz against
+a 60 or 120 Hz display: each report's move lands in whichever frame it falls in, so a scroll or zoom
+moves in uneven steps. **Smooth Scroll and Zoom** makes them follow the fingers a little behind
+instead, interpolated between reports and sampled a whole number of times per display frame, at
+least twice (240 times a second on a 60 or 120 Hz display, twice the refresh above that). The delay
+is a quarter more than the screen's report interval, measured while you touch it: 14 ms at 89 Hz,
+17 ms at 75 Hz, 21 ms at 60 Hz (8 to 25 ms; 12 ms until it is known), plus up to 4 ms for the
+sampling. That latency is why it is off by default: a screen that reports in step with its display
+gains nothing from it. As the fingers lift, the scroll or zoom follows them to where they lifted over
+the next few samples, then ends (and a scroll's momentum starts).
 
 Two fingers zoom when their spread has changed more than their centre has moved, both counted from
 touch-down; otherwise moving them scrolls. Pinch posts the same magnify gesture event as a trackpad,
@@ -261,7 +262,7 @@ moved CX158 touches onto the right display; `install.sh` stops and removes it.
 | Settings UI | ✅ menu bar | ✅ window | ✅ menu bar and window | ❌ JSON file | ✅ |
 | Prebuilt download | ❌ build from source | ✅ notarized | ➖ not notarized | ❌ build from source | ✅ |
 | Permissions survive updates | ✅ | ✅ signed app | ❌ re-add after updates | ❓ | ✅ signed app |
-| Source size | ~3,900 lines of Swift with tests | ~4,200 lines | ~2,500 lines with tests | ~28,000 lines with tests | closed |
+| Source size | ~5,600 lines of Swift with tests | ~4,200 lines | ~2,500 lines with tests | ~28,000 lines with tests | closed |
 
 ✅ supported · ➖ partly · ❌ not supported · ❓ not verified. Compiled from each project's source and README in
 October 2026; UPDD from Touch-Base's documentation, not tested here. Corrections welcome.
@@ -466,6 +467,13 @@ Unplug the monitor, wait 15 s and plug it back in without touching the screen. A
 measures its untouched state when it powers up; a hand or cable on it at that moment leaves that area
 misread until the next power-up. `MacTouch --probe --raw` shows the raw positions, if it persists.
 Calibrate again afterwards, as calibration taps in that area were misread too.
+
+**A second finger is missed, or touches land in the wrong place (digitizers).** Open the log
+(**Open Log** in the menu). MacTouch says once per screen when it reads contacts from a collection
+other than Finger, when a collection with Tip Switch, X and Y is not read as a contact (and why, for
+example a pen), and when a field sends a value outside its declared range, with the raw bytes and
+how the report descriptor lays the field out. Open an issue with those lines and the output of
+`MacTouch --probe --raw`.
 
 **Touches go to the wrong display.** Choose **Touchscreens ▸ name ▸ Pair with Display…** and touch
 the screen. The status line names the display each screen uses; `--check` lists vendor and model.
