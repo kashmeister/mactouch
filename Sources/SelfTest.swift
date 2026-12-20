@@ -642,6 +642,23 @@ func runSelfTest() -> Never {
     let mouseSiblings = Set(siblingModes(of: USBID(0x0416, 0xC169)))
     expect(mouseSiblings == [USBID(0xEEEF, 0x2828), USBID(0x0416, 0xC168)], "0416:c169 shares a display with both digitizer modes: \(mouseSiblings)")
 
+    // A problem report: the version line first, --check without trailing blank lines, the log's last
+    // 200 lines, and the home folder as ~ only where it is the whole folder name.
+    let logLines = (1...300).map { "line \($0) /Users/ann/Library/Logs" }.joined(separator: "\n") + "\n\n"
+    let report = problemReport(check: "displays:\n  2: in /Users/ann\n\n", log: logLines, home: "/Users/ann")
+    let reportLines = report.components(separatedBy: "\n")
+    expect(reportLines.first == versionLine, "a report starts with the version line")
+    expect(report.contains("  2: in ~\n\n$ tail"), "--check in a report, its home folder as ~, no trailing blank lines")
+    expect(reportLines.last == "line 300 ~/Library/Logs" && report.contains("\nline 101 ") && !report.contains("\nline 100 "),
+           "a report ends with the log's last 200 lines: \(reportLines.last ?? "")")
+    expect(problemReport(check: "/Users/ann2/x /Users/ann.b", log: "", home: "/Users/ann").contains("/Users/ann2/x /Users/ann.b"),
+           "another user's folder whose name starts the same stays as it is")
+    let form = URLComponents(url: bugFormURL(), resolvingAgainstBaseURL: false)
+    let fields = Dictionary(uniqueKeysWithValues: (form?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+    expect(form?.path == "/kashmeister/mactouch/issues/new" && fields["template"] == "bug.yml"
+           && fields["version"] == appVersion && fields["macos"]?.hasPrefix("macOS ") == true,
+           "the bug form opens with the version and macOS filled in: \(bugFormURL())")
+
     print(failures == 0 ? "self-test passed (\(checks) checks)" : "self-test: \(failures) of \(checks) checks failed")
     exit(failures == 0 ? 0 : 1)
 }

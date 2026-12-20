@@ -157,6 +157,7 @@ and Zoom): [Gestures](docs/HOW-IT-WORKS.md#gestures).
 | Touchscreens | One submenu per known screen, connected or not: its kind and display; Pair with Display…; Calibrate Touch…, Undo and Reset Calibration; One-Finger Scroll; Smooth Scroll and Zoom; Mode (Automatic, Multi-Touch, Single Touch, Not a Touchscreen); Forget This Touchscreen |
 | Start at Login | Start at every login through a login item in the app (System Settings ▸ General ▸ Login Items). Shown as set up, and greyed out, when `install.sh` or `brew services` starts MacTouch instead |
 | Open Log | Open `~/Library/Logs/MacTouch.log` |
+| Report a Problem… | Put the version, `--check` output and the log's last 200 lines on the clipboard (home folder as `~`), and open the bug report form to paste them into |
 | Quit MacTouch | Quit until the next login |
 
 ### Calibration
@@ -174,6 +175,7 @@ The app's executable is `~/Applications/MacTouch.app/Contents/MacOS/MacTouch`.
 
 | Command | Effect |
 |---|---|
+| `MacTouch --version` | Print the version, the macOS version and the Mac model |
 | `MacTouch --check` | Print displays, touch screens and what MacTouch does with each, profiles, permissions and settings, then exit |
 | `MacTouch --save [options]` | Store settings and exit; restart MacTouch to apply them |
 | `MacTouch --reset` | Forget all settings and exit |
@@ -228,6 +230,9 @@ only moved CX158 touches onto the right display; `install.sh` stops and removes 
 README in October 2026; UPDD from Touch-Base's documentation, not tested here. Corrections welcome.
 
 ## Troubleshooting
+
+To report a problem, choose **Report a Problem…** in the menu: it copies what a bug report
+needs and opens the form.
 
 **Touch does nothing.** Read the status lines in the menu. Check the USB cable: touch needs a data
 connection, not just video. Enable any missing permission. A single-touch screen that is not paired

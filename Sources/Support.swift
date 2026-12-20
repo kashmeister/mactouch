@@ -31,6 +31,81 @@ func logToFileIfDetached() {
 }
 let repoURL = "https://github.com/kashmeister/mactouch"
 
+// MARK: version and problem reports
+
+/// The version build.sh writes into the bundle; a bare executable has none.
+let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unbundled"
+let osVersion: String = {
+    let v = ProcessInfo.processInfo.operatingSystemVersion
+    return "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)"
+}()
+/// The Mac's model identifier, such as Mac14,2.
+let macModel: String = {
+    var n = 0
+    guard sysctlbyname("hw.model", nil, &n, nil, 0) == 0, n > 0 else { return "unknown Mac" }
+    var b = [CChar](repeating: 0, count: n)
+    return sysctlbyname("hw.model", &b, &n, nil, 0) == 0 ? String(cString: b) : "unknown Mac"
+}()
+/// What --version prints, and the first line of --check and of a problem report.
+let versionLine = "MacTouch \(appVersion), \(osVersion), \(macModel)"
+
+/// A problem report to paste into an issue: the version line, --check's output and the log's last
+/// lines, with the home folder written as ~ so that the report does not name the user.
+func problemReport(check: String, log: String, lines: Int = 200, home: String = NSHomeDirectory()) -> String {
+    var all = log.split(separator: "\n", omittingEmptySubsequences: false)
+    while all.last?.isEmpty == true { all.removeLast() }
+    let last = all.suffix(lines).joined(separator: "\n")
+    let text = """
+    \(versionLine)
+
+    $ MacTouch --check
+    \(check.trimmingCharacters(in: .newlines))
+
+    $ tail -n \(lines) ~/Library/Logs/MacTouch.log
+    \(last)
+    """
+    // The home folder only where a path continues or ends, not inside a longer name.
+    guard home.count > 1 else { return text }
+    return text.replacingOccurrences(of: NSRegularExpression.escapedPattern(for: home) + "(?![\\w.-])",
+                                     with: "~", options: .regularExpression)
+}
+
+/// The bug report form, with the fields MacTouch knows filled in.
+func bugFormURL() -> URL {
+    var c = URLComponents(string: repoURL + "/issues/new")!
+    c.queryItems = [URLQueryItem(name: "template", value: "bug.yml"),
+                    URLQueryItem(name: "version", value: appVersion),
+                    URLQueryItem(name: "macos", value: "\(osVersion), \(macModel)")]
+    return c.url!
+}
+
+/// The end of a file, read from its last `bytes` only: the log grows for as long as MacTouch is used.
+func fileTail(_ path: String, bytes: UInt64 = 256 << 10) -> String? {
+    guard let h = FileHandle(forReadingAtPath: path) else { return nil }
+    defer { try? h.close() }
+    let end = h.seekToEndOfFile()
+    h.seek(toFileOffset: end > bytes ? end - bytes : 0)
+    return String(decoding: h.readDataToEndOfFile(), as: UTF8.self)
+}
+
+/// --check's output from a second run of this executable, so that it shows what the menu bar app
+/// sees, with its permissions. --check takes no device and sends none a request. At most 10 s.
+func checkOutput() -> String {
+    guard let exe = Bundle.main.executableURL else { return "(MacTouch's executable not found)" }
+    let p = Process(), pipe = Pipe()
+    p.executableURL = exe
+    p.arguments = ["--check"]
+    p.standardOutput = pipe
+    p.standardError = pipe
+    do { try p.run() } catch { return "(--check did not run: \(error.localizedDescription))" }
+    let stop = DispatchWorkItem { if p.isRunning { p.terminate() } }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: stop)
+    let out = pipe.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    stop.cancel()
+    return String(decoding: out, as: UTF8.self)
+}
+
 /// A notification banner, through AppleScript (MacTouch has no notification entitlement).
 func notify(_ title: String, _ body: String) {
     let p = Process()

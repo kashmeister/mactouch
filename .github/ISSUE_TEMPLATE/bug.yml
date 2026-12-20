@@ -28,13 +28,13 @@ body:
     id: log
     attributes:
       label: Log excerpt
-      description: The lines from `~/Library/Logs/MacTouch.log` around the problem. For touch problems, a few seconds of `MacTouch --probe --raw` output helps too.
+      description: "Report a Problem… in the MacTouch menu copies the version, `MacTouch --check` output and the end of the log: paste it here. Or the lines from `~/Library/Logs/MacTouch.log` around the problem. For touch problems, a few seconds of `MacTouch --probe --raw` output helps too."
       render: text
   - type: input
     id: version
     attributes:
       label: MacTouch version or commit
-      description: "`brew list --versions mactouch`, or `git rev-parse --short HEAD` if you built it from a clone."
+      description: "`MacTouch --version` (`mactouch --version` with Homebrew). From a clone, add `git rev-parse --short HEAD`."
     validations:
       required: true
   - type: input

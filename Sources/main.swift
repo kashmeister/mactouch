@@ -29,6 +29,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 
 let args = CommandLine.arguments.dropFirst().filter { $0.hasPrefix("--") }   // Finder may add -psn_... etc.
 if args.contains("--help") { print(usage); exit(0) }
+if args.contains("--version") { print(versionLine); exit(0) }
 // Developer tools (see CONTRIBUTING.md), before any settings are read.
 if args.contains("--self-test") { runSelfTest() }
 if let (id, n) = captureTarget(Array(args)) {

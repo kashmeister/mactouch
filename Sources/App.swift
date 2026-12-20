@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }.tolerance = 1
         IOHIDManagerScheduleWithRunLoop(mgr, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
 
-        log("start \(Bundle.main.bundleIdentifier ?? "unbundled") probe=\(probe) settings: \(cfg)")
+        log("start \(versionLine), \(Bundle.main.bundleIdentifier ?? "unbundled") probe=\(probe) settings: \(cfg)")
         // Input Monitoring applies to new processes only, and a running process never sees the grant:
         // after a while, let a fresh process try again.
         // Opening fails as a whole if one matched device cannot be opened (a keyboard interface, say), so
@@ -175,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         startAtLoginItem(menu)
         add(menu, "Open Log", #selector(openLog(_:)))
+        add(menu, "Report a Problem…", #selector(reportProblem(_:)))
         add(menu, "MacTouch on GitHub", #selector(openRepo(_:)))
         add(menu, "Quit MacTouch", #selector(quit(_:)), key: "q")
     }
@@ -397,6 +398,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func openLog(_ s: NSMenuItem) {
         let url = URL(fileURLWithPath: logPath)
         NSWorkspace.shared.open(FileManager.default.fileExists(atPath: logPath) ? url : url.deletingLastPathComponent())
+    }
+    /// The version, --check and the log's end on the clipboard, then the bug report form, for the user
+    /// to paste into, read over and send.
+    @objc func reportProblem(_ s: NSMenuItem) {
+        DispatchQueue.global().async {
+            let report = problemReport(check: checkOutput(), log: fileTail(logPath) ?? "(no log yet)")
+            DispatchQueue.main.async {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(report, forType: .string)
+                NSApp.activate(ignoringOtherApps: true)
+                let a = NSAlert()
+                a.messageText = "A problem report is on the clipboard"
+                a.informativeText = "It has MacTouch's version, what --check sees and the last 200 lines of the log, "
+                    + "with your home folder written as ~. Paste it into the form's Log field, read it over, "
+                    + "and say what happened."
+                a.addButton(withTitle: "Open the Form")
+                a.addButton(withTitle: "Cancel")
+                if a.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(bugFormURL()) }
+            }
+        }
     }
     @objc func openRepo(_ s: NSMenuItem) { NSWorkspace.shared.open(URL(string: repoURL)!) }
     @objc func quit(_ s: NSMenuItem) { endGesture(); log("quit from menu"); NSApp.terminate(nil) }

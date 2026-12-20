@@ -5,6 +5,7 @@ import IOKit.hid
 
 /// Prints what MacTouch sees, without driving anything, and exits.
 func printCheck() -> Never {
+    print(versionLine)
     for d in (IOHIDManagerCopyDevices(mgr) as? Set<IOHIDDevice>) ?? [] { attached(d) }
     func cal(_ v: Any?) -> String { validCal(v).map { $0.map { String(format: "%.4f", $0) }.joined(separator: ",") } ?? "none" }
 

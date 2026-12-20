@@ -60,12 +60,13 @@ let options = [
     Option(flag: "--piano-octaves", key: "pianoOctaves", kind: .int, help: "music piano size, 1 to 6 octaves (3)"),
     Option(flag: "--piano-sound", key: "pianoSound", kind: .int, help: "music piano General MIDI program (0)"),
 ]
-let actionFlags: Set<String> = ["--check", "--save", "--reset", "--probe", "--raw", "--help", "--takeover"]   // --takeover: see LoginItem.swift
+let actionFlags: Set<String> = ["--check", "--save", "--reset", "--probe", "--raw", "--help", "--version", "--takeover"]   // --takeover: see LoginItem.swift
 
 let optionWidth = options.map(\.spelled.count).max()! + 2
 let usage = """
 usage: MacTouch [settings]            run; normally started at login by its launch agent
        MacTouch --check               print displays, touchscreens, profiles, permissions and settings
+       MacTouch --version             print the version, the macOS version and the Mac model
        MacTouch --save [settings]     store settings and exit        MacTouch --reset   forget all settings
        MacTouch --probe [--raw]       log contacts without posting events (--raw: every HID value and report)
        MacTouch --self-test           check the coordinate maths and the known controllers' report layouts
