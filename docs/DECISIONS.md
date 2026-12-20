@@ -84,16 +84,18 @@ code size, latency or safety. Newest first within each area.
   and around a Preview window's close button.
 - **Revisit if**: macOS moves or resizes the window buttons.
 
-### Fixed-size windows do not drag by their background (not merged)
+### Under one-finger scroll, only the top of a window drags it
 
-- **Decision**: only the top 44 pt of a window (title bar or toolbar) drags at once under
-  one-finger scroll. A proposed change to drag fixed-size windows such as About This Mac by any
-  bare background was not merged.
-- **Context**: a mouse drags About This Mac anywhere on its background; a finger there scrolls.
-- **Rejected**: the change adds Accessibility calls to the most common touch (one on a window's
-  content), and apps that expose little to Accessibility, such as many Java, Qt and Wine apps,
-  would have their content read as bare background and their scrolls turned into window drags.
-- **Guardrails**: none needed while it is out.
+- **Decision**: under one-finger scroll, only the top 44 pt of a window (title bar or toolbar)
+  drags at once; a finger elsewhere in the window scrolls, including on the background of
+  fixed-size windows such as About This Mac.
+- **Context**: a mouse drags About This Mac anywhere on its background.
+- **Rejected**: dragging fixed-size windows by any bare background. It needs Accessibility calls
+  on the most common touch (one on a window's content), and apps that expose little to
+  Accessibility, such as many Java, Qt and Wine apps, would have their content read as bare
+  background and their scrolls turned into window drags.
+- **Guardrails**: under one-finger scroll, a finger on window content below the top 44 pt
+  scrolls, whatever the window.
 - **Revisit if**: users ask for it with more than one app, and it can be done without an
   Accessibility call per touch.
 
@@ -216,10 +218,11 @@ code size, latency or safety. Newest first within each area.
 
 - **Decision**: a taken device is configured again directly; only if it refuses is it
   unconfigured and configured again.
-- **Context**: the CX156A refuses a configuration right after being unconfigured. The CX158 kept
-  the older unconfigure-first order behind a per-controller flag (`configureDirectly`) until it
-  was tested: at launch and after a cold replug it took the direct configuration and touch worked.
-- **Rejected**: a per-controller flag, which only added a setting for contributors to get wrong.
+- **Context**: the CX156A refuses a configuration right after being unconfigured. The CX158 was
+  tested with the same order, at launch and after a cold replug: it took the direct
+  configuration and touch worked.
+- **Rejected**: a per-controller choice of order in `KnownDevices.swift`, which would only add a
+  setting for contributors to get wrong.
 - **Guardrails**: the fallback stays, logged, for a device that refuses.
 - **Revisit if**: a controller refuses both orders.
 
