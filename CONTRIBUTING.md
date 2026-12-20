@@ -181,6 +181,8 @@ today's behaviour, and add samples that cover it.
 
 - One topic per pull request, with the `--check` output and log lines that show it working.
 - Update the README (hardware table, menu table, options) when behaviour changes.
+- Read [docs/DECISIONS.md](docs/DECISIONS.md) before changing an area it covers, and add an entry
+  when a change rejects a plausible alternative or adds a device-specific rule.
 - Keep the style: small functions, comments that say why rather than what, plain Swift in Swift 5 mode
   with no dependencies, and log lines a user can act on. User-visible text uses sentence case.
 - Before posting a capture or log publicly, remove anything personal, such as serial numbers in
