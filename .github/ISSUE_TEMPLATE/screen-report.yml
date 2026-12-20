@@ -1,0 +1,67 @@
+name: "Screen report: works / doesn't"
+description: Tell us how MacTouch does with your touch screen, so it can go in the hardware list.
+title: "Screen report: "
+labels: ["screen report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting your screen. Reports that it works are just as useful as reports that it doesn't: they go in the [hardware list](https://github.com/kashmeister/mactouch/blob/main/docs/HARDWARE.md).
+  - type: input
+    id: screen
+    attributes:
+      label: Screen make and model
+      placeholder: e.g. UPERFECT 15.6" PDS-565
+    validations:
+      required: true
+  - type: input
+    id: usb-id
+    attributes:
+      label: USB VID:PID
+      description: "`MacTouch --check` or `hidutil list` shows it. If the screen has more than one (for example a mouse mode and a digitizer mode), list each."
+      placeholder: e.g. 0712:0010
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Does it work?
+      options:
+        - Works
+        - Partly works
+        - Doesn't work
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: e.g. macOS 26.6
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac model
+      placeholder: e.g. MacBook Air M2
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: "`MacTouch --check` output"
+      description: Run it with the screen connected and paste everything it prints. Remove serial numbers if you like.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines
+      description: The lines from `~/Library/Logs/MacTouch.log` from when the screen connects and when you touch it. Remove serial numbers if you like.
+      render: text
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Which gestures work, what goes wrong, anything else worth knowing.
