@@ -524,6 +524,27 @@ func runSelfTest() -> Never {
     expect(liftedThenPaused.filter { $0 == .magnify(0, 4) }.count == 1 && liftedThenPaused.last == .magnify(0, 4) && zoomEnding == nil
            && abs(zoomOf(liftedThenPaused) - 1.6) < 1e-9, "a pause or unplug while a lifted zoom catches up ends it once, at once: \(liftedThenPaused)")
 
+    expect(!Config().panAndZoom, "pan and zoom is opt-in")
+    var secondary = SecondaryMotion()
+    expect(!secondary.confirmed(.zoom, spread: 80, centre: 3, enabled: true), "centred pinch")
+    expect(!secondary.confirmed(.zoom, spread: 80, centre: 30, enabled: true), "ignore one jump")
+    expect(secondary.confirmed(.zoom, spread: 81, centre: 32, enabled: true), "add pan during zoom")
+    expect(!secondary.confirmed(.scroll, spread: 4, centre: 90, enabled: true), "pure pan")
+    expect(!secondary.confirmed(.scroll, spread: 30, centre: 91, enabled: true), "wait for pinch confirmation")
+    expect(secondary.confirmed(.scroll, spread: 32, centre: 92, enabled: true), "add zoom during pan")
+    expect(!secondary.confirmed(.scroll, spread: 40, centre: 92, enabled: false), "respect zoom off and keys")
+    for smooth in [false,true] {
+        cfg.smoothGestures = smooth; recordedEvents = []; accX = 0; accY = 0
+        mode = .two(.zero, 0, .combined); pinchLast = 100
+        beginScroll(at: 0); beginZoom(at: .zero, time: 0)
+        fingerScroll(20, 30, at: 0.02); pinch(120, at: .zero, time: 0.02)
+        endGesture()
+        let both = recordedEvents ?? []
+        expect(both.contains(.scroll(20,30,.changed,.none)) && abs(zoomOf(both)-1.2)<1e-9, "combined movement and scale")
+        expect(both.filter{$0 == .magnify(0,4)}.count == 1 && both.filter{$0 == .scroll(0,0,.ended,.none)}.count == 1 && !scrollPhaseOpen, "both phases ended once")
+        recordedEvents = nil
+    }
+
     // A field sent more than once reads as its first copy. ELAN 04f3:5512 (issue #4): X 0...2624 and
     // Y 0...1856, two 16-bit copies, Report Size given as 32. Values in range, the first element of a
     // usage range (Report Count 2, one field) and Report Count 1 stay as macOS gives them.

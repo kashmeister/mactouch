@@ -175,6 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "Resize Windows at Edges", #selector(toggleEdge(_:)), on: cfg.edge > 0)
         menu.addItem(.separator())
         appList(menu, "Drag Apps", "dragApps", cfg.dragApps, "In these apps one finger always drags.")
+        add(menu, "Pan and Zoom Together", #selector(toggle(_:)), on: cfg.panAndZoom, obj: ["panAndZoom"])
         appList(menu, "Zoom-Key Apps", "zoomKeyApps", cfg.zoomKeyApps, "In these apps pinch sends ⌘+ / ⌘−.")
         menu.addItem(.separator())
         let canTouch = hidOpen && !touchDevices().isEmpty
@@ -319,6 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "oneFingerScroll": return profile == nil ? cfg.oneFingerScroll : false
         case "smoothGestures": return profile == nil ? cfg.smoothGestures : false
         case "twoFingerTap": return cfg.twoFingerTap
+        case "panAndZoom": return cfg.panAndZoom
         case "returnPointer": return cfg.returnPointer
         case "invertScroll": return cfg.invertScroll
         case "keepKeyboard": return cfg.keepKeyboard

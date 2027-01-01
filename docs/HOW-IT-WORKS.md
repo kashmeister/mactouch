@@ -218,6 +218,11 @@ which Safari, Preview, Maps and most native apps understand. The event fields ar
 technique used by [Mac Mouse Fix](https://github.com/noah-nuebling/mac-mouse-fix). In apps listed
 as zoom-key apps, pinch sends ⌘+ / ⌘− instead.
 
+With **Pan and Zoom Together** enabled, a scroll can also zoom when the spread changes by more
+than 15 pt, and a pinch can also scroll when the centre travels more than 10 pt. The second
+motion must exceed its threshold on two consecutive reports. Both phases end together without
+momentum. This applies only to gesture zoom. Apps decide how to use the two event streams.
+
 ### Smooth Scroll and Zoom
 
 Some panels report out of step with the display, such as the ELAN `04f3:5512` at about 89 Hz

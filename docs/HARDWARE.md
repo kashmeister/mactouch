@@ -28,3 +28,9 @@ Notes:
 Is your screen missing, or does it do better or worse than listed? Open a
 [screen report](https://github.com/kashmeister/mactouch/issues/new?template=screen-report.yml), even
 if it just works: that is how a screen gets on this list.
+
+### Simultaneous pan and zoom
+
+On a USB panel identifying as wcidtest (`0712:0010`), a foreground AppKit test window received
+overlapping scroll and magnify events with Pan and Zoom Together enabled in a development build.
+Individual apps may handle these events differently.

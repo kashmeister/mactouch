@@ -4,7 +4,25 @@ import IOKit.pwr_mgt
 
 // MARK: gesture state
 
-enum Two { case undecided, scroll, zoom }
+enum Two { case undecided, scroll, zoom, combined }
+
+// Require two consecutive samples above the second threshold to reject lift-off jumps.
+struct SecondaryMotion {
+    var pending = false
+    mutating func confirmed(_ kind: Two, spread: Double, centre: Double, enabled: Bool) -> Bool {
+        let crossed = enabled && ((kind == .scroll && spread > pinchTol) ||
+                                  (kind == .zoom && centre > moveTol))
+        defer { pending = crossed }
+        return pending && crossed
+    }
+}
+var secondaryMotion = SecondaryMotion()
+
+func finishCombined(at c: CGPoint) {
+    endScroll()
+    scrollSamples = [] // a pinch ending off-centre must not fling the canvas
+    endZoom(at: c)
+}
 enum Mode {
     case idle
     case pending(CGPoint, Int)      // one finger down, not yet tap/move/hold (start, timer seq)
@@ -175,6 +193,7 @@ func declareUserActivity() {
 
 func endGesture() {   // release anything held, e.g. when pausing or the controller goes away
     if case .dragging = mode { post(.leftMouseUp, shifted(lastPt), clickState: dragClicks) }
+    if case .two(let c, _, .combined) = mode { finishCombined(at: c) }
     if case .two(let c, _, .zoom) = mode, zoomHere == "gesture" { endZoom(at: c) }   // never left mid-zoom
     if let c = zoomEnding { endZoom(at: c) }   // nor waiting for a lifted one to catch up
     mode = .idle
@@ -752,6 +771,7 @@ func commit() {
         case .scroll1: log("scroll end (1 finger)"); liftScroll()
         case .two(let c, let t0, let kind):
             switch kind {
+            case .combined: finishCombined(at: c); log("pan + zoom end")
             case .zoom: if zoomHere == "gesture" { liftZoom(at: c) }; log("zoom end")
             case .scroll: log("scroll end"); liftScroll()
             case .undecided: if cfg.twoFingerTap && now() - t0 < tapMaxSecs { rightClick(twoStart, "two-finger tap") }
@@ -856,6 +876,7 @@ func commit() {
                 if case .undecided = kind {
                     let dd = abs(d - pinchStart), dc = dist(c, twoStart), moved = { "spread \(Int(dd)) pt, centre \(Int(dc)) pt" }
                     switch confirmedTwoFingerKind(spread: dd, centre: dc, zoom: cfg.zoom != "off") {
+                    case .combined: break // only a secondary motion can enter this state
                     case .zoom:
                         kind = .zoom; pinchLast = zoomAnchor(touchDown: pinchStart, now: d); zoomKeyAcc = 0
                         let app = windowAt(c)?.owner ?? ""
@@ -863,21 +884,44 @@ func commit() {
                         if zoomHere == "gesture" { beginZoom(at: c) }
                         log("zoom start (\(zoomHere)) in \(app), \(moved())")
                     case .scroll:
+                        if cfg.panAndZoom {
+                            zoomHere = cfg.zoom
+                            if !cfg.zoomKeyApps.isEmpty && cfg.zoomKeyApps.contains(windowAt(c)?.owner ?? "") { zoomHere = "keys" }
+                        }
                         kind = .scroll; scrollSamples = []; beginScroll(); log("scroll start (\(n) fingers), \(moved())")
                     case .undecided: break
                     }
                 }
+                if cfg.panAndZoom && secondaryMotion.confirmed(kind, spread: abs(d - pinchStart), centre: dist(c, twoStart),
+                                             enabled: n == 2 && zoomHere == "gesture" && d > 0) {
+                    if kind == .scroll {
+                        pinchLast = zoomAnchor(touchDown: pinchStart, now: d)
+                        beginZoom(at: c)
+                    } else {
+                        scrollSamples = []
+                        beginScroll()
+                    }
+                    log("pan + zoom start from \(kind)")
+                    kind = .combined
+                }
                 switch kind {
+                case .combined:
+                    guard n == 2 else { mode = .two(c, t0, kind); return }
+                    fingerScroll(c.x - last.x, c.y - last.y)
+                    if d > 0 && d != pinchLast { pinch(d, at: c) }
                 case .scroll: fingerScroll(c.x - last.x, c.y - last.y)
                 case .zoom: pinch(d, at: c)
                 case .undecided: break
                 }
-            } else if case .zoom = kind { pinchLast = d }
-            else if case .undecided = kind { twoStart = c; pinchStart = d; unconfirmedMove = false }   // as at touch-down
+            } else {
+                secondaryMotion = SecondaryMotion()
+                twoStart = c; pinchStart = d; pinchLast = d; unconfirmedMove = false
+            }
             mode = .two(c, t0, kind)
         case .done: break
         default:
             if case .dragging = mode { post(.leftMouseUp, shifted(lastPt)) }
+            secondaryMotion = SecondaryMotion()
             twoStart = c; pinchStart = d; pinchLast = 0; accX = 0; accY = 0; unconfirmedMove = false
             post(.mouseMoved, c)
             mode = .two(c, now(), .undecided)

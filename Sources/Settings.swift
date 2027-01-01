@@ -13,6 +13,7 @@ struct Config {
     var musicMode = "piano", strumSound = 46, thereminWave = 0, thereminSnap = false, metronomeBPM = 0
     var hold = 0.6, scrollScale = 1.0, momentum = 0.998, zoomScale = 1.0, titlebar = 44.0
     var zoom = "gesture", swipes = "3", edge = 12.0, ringColor = "#FF6A00", inkPredict = 8.0
+    var panAndZoom = false
     var dragApps = ["AssistiveControl"], zoomKeyApps: [String] = []
 }
 
@@ -45,6 +46,7 @@ let options = [
     Option(flag: "--scroll-scale", key: "scrollScale", kind: .double, help: "scroll speed (1.0)"),
     Option(flag: "--momentum", key: "momentum", kind: .double, help: "after a scroll, speed kept per millisecond (0.998; 0 off)"),
     Option(flag: "--invert-scroll", key: "invertScroll", kind: .bool, help: "reverse scrolling"),
+    Option(flag: "--pan-and-zoom", key: "panAndZoom", kind: .bool, help: "allow two fingers to scroll and pinch together in gesture mode"),
     Option(flag: "--zoom", key: "zoom", kind: .zoom, help: "pinch as gesture (trackpad zoom), keys (Cmd+/Cmd-) or off"),
     Option(flag: "--zoom-scale", key: "zoomScale", kind: .double, help: "pinch sensitivity (1.0)"),
     Option(flag: "--zoom-key-apps", key: "zoomKeyApps", kind: .list, help: "A,B: apps (window owner names) where pinch sends Cmd+/Cmd-"),
@@ -184,6 +186,7 @@ func loadConfig() -> Config {
         rd("oneFingerScroll", \.oneFingerScroll); rd("hold", \.hold); rd("holdLeftButton", \.holdLeftButton)
         rd("smoothGestures", \.smoothGestures)
     }
+    rd("panAndZoom", \.panAndZoom)
     rd("twoFingerTap", \.twoFingerTap); rd("returnPointer", \.returnPointer)
     rd("invertScroll", \.invertScroll); rd("paused", \.paused); rd("keepKeyboard", \.keepKeyboard)
     rd("scrollScale", \.scrollScale); rd("momentum", \.momentum); c.momentum = min(max(c.momentum, 0), 0.999)

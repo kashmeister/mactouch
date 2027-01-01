@@ -157,6 +157,7 @@ and Zoom): [Gestures](docs/HOW-IT-WORKS.md#gestures).
 | Long Press | Hold time, and what a hold does: Right Click, or Hold Left Button. Per screen |
 | Scroll Speed | Scroll speed |
 | Scroll Momentum | How a scroll carries on after the lift: Default, Shorter, or Off |
+| Pan and Zoom Together | Allow a two-finger scroll and pinch in the same gesture. Off by default. Requires gesture zoom and an app that handles both events |
 | Smooth Scroll and Zoom | For screens that report out of step with the display, such as ~89 Hz panels; adds 8 to 25 ms of latency, so off by default. Per screen; [details](docs/HOW-IT-WORKS.md#smooth-scroll-and-zoom) |
 | Hold Ring Color | Colour of the hold cue ring |
 | Multi-Finger Swipes | Three or four fingers, four only, or off (multi-touch screens only) |
@@ -322,6 +323,7 @@ switches take `=false` to turn them off.
 | `--hold-left-button` | off | A long press holds the left button down until the lift, instead of right-clicking |
 | `--scroll-scale=`, `--invert-scroll` | `1.0`, off | Scroll speed and direction |
 | `--momentum=` | `0.998` | Share of a scroll's speed kept every millisecond after the lift (UIScrollView's normal rate); `0` turns momentum off |
+| `--pan-and-zoom` | off | Send scroll and magnify together when both motions are detected |
 | `--smooth-gestures` | off | Smooth Scroll and Zoom: scrolls and zooms follow the fingers 8 to 25 ms behind, at a steady rate |
 | `--zoom=` | `gesture` | Pinch as trackpad magnify (`gesture`), ⌘+/⌘− (`keys`) or `off` |
 | `--zoom-scale=` | `1.0` | Pinch sensitivity |

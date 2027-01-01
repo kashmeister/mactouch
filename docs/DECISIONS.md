@@ -114,6 +114,18 @@ code size, latency or safety. Newest first within each area.
 
 ## Gestures
 
+### Pan and Zoom Together
+
+- **Decision**: opt in to a second motion after the usual pinch or scroll decision. Require two
+  consecutive reports above the other threshold. End both phases on lift without momentum.
+- **Context**: keeping the first decision for the whole gesture prevents moving a canvas while
+  changing its scale.
+- **Rejected**: enabling it by default would add scrolling to off-centre pinches such as those in
+  #5. Some apps also map scroll events to zoom.
+- **Guardrails**: keep the initial classifier, gesture-only zoom and the Zoom-Key Apps exception.
+  Self-test covers both orders, single-report jumps and ending both phases with smoothing on and off.
+- **Revisit if**: the second motion triggers too easily on noisy panels.
+
 ### Smooth Scroll and Zoom is opt-in (#5, 7eb7370, 0c33d2d, 640fea9)
 
 - **Decision**: per screen and off by default. When on, scrolls and zooms follow the fingers a
