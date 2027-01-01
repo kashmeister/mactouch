@@ -72,6 +72,12 @@ final class TouchDevice {
         location = usbProp(r.service, "locationID") ?? 0
     }
 
+    // Some trackballs also report absolute contacts in a Touch Pad collection.
+    static func isCompositePad(_ collection: (UInt32, UInt32) -> Bool) -> Bool {
+        collection(0x0D, 0x05) && !collection(0x0D, 0x04)
+            && (collection(0x01, 0x02) || collection(0x01, 0x06))
+    }
+
     static func classify(_ d: IOHIDDevice, vendor: Int) -> TouchKind {
         if vendor == 0x05AC { return .notTouch }   // Apple trackpads and mice
         let els = IOHIDDeviceCopyMatchingElements(d, nil, IOOptionBits(kIOHIDOptionsTypeNone)) as? [IOHIDElement] ?? []
@@ -81,6 +87,7 @@ final class TouchDevice {
         func absolute(_ usage: UInt32) -> Bool {
             els.contains { IOHIDElementGetUsagePage($0) == 0x01 && IOHIDElementGetUsage($0) == usage && !IOHIDElementIsRelative($0) }
         }
+        if isCompositePad(collection) { return .notTouch }
         if collection(0x0D, 0x22) { return .multiTouch }                        // Finger
         if collection(0x0D, 0x20) || collection(0x0D, 0x02) { return .notTouch }   // Stylus, Pen
         let button = els.contains { IOHIDElementGetUsagePage($0) == 0x09 }

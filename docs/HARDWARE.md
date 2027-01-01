@@ -28,3 +28,8 @@ Notes:
 Is your screen missing, or does it do better or worse than listed? Open a
 [screen report](https://github.com/kashmeister/mactouch/issues/new?template=screen-report.yml), even
 if it just works: that is how a screen gets on this list.
+
+### Composite keyboards and mice
+
+The KB616 Dongle (`093f:2457`) advertises Finger contacts under Touch Pad on both its keyboard
+and mouse services. Neither is a touchscreen. MacTouch skips both without a manual mode override.

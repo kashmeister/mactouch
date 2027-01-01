@@ -158,6 +158,15 @@ code size, latency or safety. Newest first within each area.
 
 ## Digitizers
 
+### Composite keyboards and mice with touch pads
+
+- **Decision**: skip a keyboard or mouse service with Touch Pad and no Touch Screen before testing
+  for Finger or absolute axes.
+- **Context**: both services on the KB616 advertise Finger contacts and can prompt for pairing.
+- **Rejected**: skipping the whole USB device could hide a separate screen on the same receiver.
+- **Guardrails**: keep standalone digitizers and services with an explicit Touch Screen collection.
+- **Revisit if**: a monitor uses only Touch Pad and Mouse to describe its touchscreen.
+
 ### Contact collections are recognised by rule, not by device (#3, 522c1f8, 71dfc3c)
 
 - **Decision**: contacts are read from every Finger collection, and from any collection with Tip

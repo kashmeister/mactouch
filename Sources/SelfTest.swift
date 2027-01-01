@@ -524,6 +524,16 @@ func runSelfTest() -> Never {
     expect(liftedThenPaused.filter { $0 == .magnify(0, 4) }.count == 1 && liftedThenPaused.last == .magnify(0, 4) && zoomEnding == nil
            && abs(zoomOf(liftedThenPaused) - 1.6) < 1e-9, "a pause or unplug while a lifted zoom catches up ends it once, at once: \(liftedThenPaused)")
 
+    // KB616: Mouse and Touch Pad on the same service, with Finger under Touch Pad.
+    func compositePad(_ usages: Set<UInt32>) -> Bool {
+        TouchDevice.isCompositePad { page, usage in usages.contains(page << 16 | usage) }
+    }
+    expect(compositePad([0x10002, 0xD0005, 0xD0022]), "skip composite trackball")
+    expect(compositePad([0x10006, 0xD0005, 0xD0022]), "skip composite keyboard")
+    expect(!compositePad([0x10002, 0xD0005, 0xD0022, 0xD0004]), "keep a Touch Screen on the same service")
+    expect(!compositePad([0x10002, 0xD0022]), "keep a digitizer with mouse emulation")
+    expect(!compositePad([0xD0005, 0xD0022]), "leave standalone pads unchanged")
+
     // A field sent more than once reads as its first copy. ELAN 04f3:5512 (issue #4): X 0...2624 and
     // Y 0...1856, two 16-bit copies, Report Size given as 32. Values in range, the first element of a
     // usage range (Report Count 2, one field) and Report Count 1 stay as macOS gives them.

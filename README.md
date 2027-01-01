@@ -36,6 +36,7 @@ Other screens:
 - **Works without setup, usually:** any USB touch screen that follows the Windows HID standard (a
   HID digitizer with Finger collections, usage page `0x0D`, usage `0x22`, holding tip switch and
   X/Y), or that presents an absolute-position mouse (X/Y not relative, plus a button).
+  A keyboard or mouse with a Touch Pad collection is skipped unless it also declares a Touch Screen.
 - **Needs an entry in `Sources/KnownDevices.swift`:** a multi-touch interface macOS has no driver
   for. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to work one out with `MacTouch --capture`,
   and how to report a screen that works.
